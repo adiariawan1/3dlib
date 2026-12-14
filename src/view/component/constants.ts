@@ -165,20 +165,22 @@ export const ASSET_STATUS_STYLE: Record<AssetStatus, string> = {
 export const PAYOUT_STATUS_LABEL: Record<PayoutStatus, string> = {
   pending: 'Menunggu',
   approved: 'Disetujui',
-  paid: 'Dibayar',
+  transferred: 'Ditransfer',
   rejected: 'Ditolak',
 };
 
 export const PAYOUT_STATUS_STYLE: Record<PayoutStatus, string> = {
   pending: 'bg-amber-400/15 text-amber-300',
   approved: 'bg-sky-400/15 text-sky-300',
-  paid: 'bg-lime-400/15 text-lime-300',
+  transferred: 'bg-lime-400/15 text-lime-300',
   rejected: 'bg-red-400/15 text-red-300',
 };
 
 export const LEDGER_ENTRY_LABEL: Record<LedgerEntryType, string> = {
+  sale_income: 'Penjualan',
   sale: 'Penjualan',
   payout: 'Pencairan',
+  refund_deduction: 'Refund',
   refund: 'Refund',
   adjustment: 'Penyesuaian',
 };

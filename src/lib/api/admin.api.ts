@@ -15,17 +15,16 @@ export interface ReviewAssetInput {
 export interface ProcessPayoutInput {
   payoutId: string;
   adminId: string;
-  status: Extract<PayoutStatus, 'approved' | 'paid' | 'rejected'>;
+  status: Extract<PayoutStatus, 'approved' | 'transferred' | 'rejected'>;
   adminNote?: string;
 }
 
 const MAX_REJECTION_REASON_LENGTH = 1000;
 const MAX_ADMIN_NOTE_LENGTH = 500;
-const ALLOWED_PAYOUT_DECISIONS: Extract<PayoutStatus, 'approved' | 'paid' | 'rejected'>[] = [
-  'approved',
-  'paid',
-  'rejected',
-];
+const ALLOWED_PAYOUT_DECISIONS: Extract<
+  PayoutStatus,
+  'approved' | 'transferred' | 'rejected'
+>[] = ['approved', 'transferred', 'rejected'];
 
 async function requireAdminUserId(expectedAdminId: string): Promise<string> {
   const {
@@ -134,7 +133,7 @@ export async function processPayoutRequest(
   }
 
   if (!ALLOWED_PAYOUT_DECISIONS.includes(input.status)) {
-    throw new Error('Status pencairan hanya boleh approved, paid, atau rejected.');
+    throw new Error('Status pencairan hanya boleh approved, transferred, atau rejected.');
   }
 
   // Pastikan transisi status sah agar pencairan yang sudah selesai/ditolak tidak diproses ganda
@@ -146,9 +145,9 @@ export async function processPayoutRequest(
 
   if (fetchError) throw fetchError;
 
-  if (currentPayout.status === 'paid' || currentPayout.status === 'rejected') {
+  if (currentPayout.status === 'transferred' || currentPayout.status === 'rejected') {
     throw new Error(
-      'Pengajuan pencairan yang sudah lunas atau ditolak tidak dapat diubah kembali.'
+      'Pengajuan pencairan yang sudah ditransfer atau ditolak tidak dapat diubah kembali.'
     );
   }
 

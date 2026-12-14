@@ -25,7 +25,9 @@ export function OverviewSection({ data, balance, loading }: OverviewSectionProps
   const ratings = data?.ratings ?? [];
   const recentReviews = data?.recentReviews ?? [];
 
-  const saleEntries = ledgers.filter((entry) => entry.entry_type === 'sale');
+  const saleEntries = ledgers.filter(
+    (entry) => entry.entry_type === 'sale' || entry.entry_type === 'sale_income'
+  );
   const publishedCount = assets.filter((asset) => asset.status === 'published').length;
   const pendingCount = assets.filter((asset) => asset.status === 'pending_review').length;
   const rejectedCount = assets.filter((asset) => asset.status === 'rejected').length;

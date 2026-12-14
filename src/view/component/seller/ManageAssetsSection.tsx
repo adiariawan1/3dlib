@@ -534,9 +534,9 @@ export function ManageAssetsSection({
                     }
                     className="w-full rounded-xl border border-white/15 bg-[#131a15] px-3 py-2 text-xs text-white"
                   >
-                    <option value="Both">Cycles &amp; Eevee</option>
+                    <option value="Both">Cycles &amp; EEVEE</option>
                     <option value="Cycles">Cycles</option>
-                    <option value="Eevee">Eevee</option>
+                    <option value="EEVEE">EEVEE</option>
                   </select>
                 </div>
 
@@ -562,7 +562,6 @@ export function ManageAssetsSection({
                   >
                     <option value="personal">Personal</option>
                     <option value="commercial">Commercial</option>
-                    <option value="extended">Extended</option>
                   </select>
                 </div>
               </div>

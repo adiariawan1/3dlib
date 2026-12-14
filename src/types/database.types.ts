@@ -8,12 +8,18 @@ export type Json =
 
 // 1. TIPE KHUSUS (ENUM POSTGRESQL)
 export type UserRole = 'buyer' | 'seller' | 'admin';
-export type RenderEngineType = 'Cycles' | 'Eevee' | 'Both';
-export type LicenseType = 'personal' | 'commercial' | 'extended';
+export type RenderEngineType = 'Cycles' | 'EEVEE' | 'Both';
+export type LicenseType = 'personal' | 'commercial';
 export type AssetStatus = 'draft' | 'pending_review' | 'published' | 'rejected';
 export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'refunded';
-export type PayoutStatus = 'pending' | 'approved' | 'paid' | 'rejected';
-export type LedgerEntryType = 'sale' | 'payout' | 'refund' | 'adjustment';
+export type PayoutStatus = 'pending' | 'approved' | 'transferred' | 'rejected';
+export type LedgerEntryType =
+  | 'sale_income'
+  | 'sale'
+  | 'payout'
+  | 'refund_deduction'
+  | 'refund'
+  | 'adjustment';
 
 // 2. ANTARMUKA UTAMA DATABASE UNTUK KLIEN SUPABASE
 export interface Database {

@@ -142,11 +142,15 @@ export async function createOrder(
       platform_fee_total: platformFeeTotal,
       payment_method: cleanPaymentMethod,
       status: 'pending',
+      paid_at: null,
+      payment_gateway_ref: null,
     })
     .select()
     .single();
 
-  if (orderError) throw orderError;
+  if (orderError) {
+    throw new Error(`Gagal membuat pesanan (tabel "orders"): ${orderError.message}`);
+  }
 
   const orderItemsPayload = verifiedItems.map((item) => ({
     order_id: order.id,
@@ -165,7 +169,7 @@ export async function createOrder(
       .eq('id', order.id)
       .eq('buyer_id', verifiedBuyerId)
       .eq('status', 'pending');
-    throw itemsError;
+    throw new Error(`Gagal menyimpan item pesanan (tabel "order_items"): ${itemsError.message}`);
   }
 
   return order;
@@ -330,11 +334,16 @@ export async function requestSellerPayout(
       account_number: accountNumber,
       account_holder: accountHolder,
       status: 'pending',
+      processed_by: null,
+      processed_at: null,
+      admin_note: null,
     })
     .select()
     .single();
 
-  if (error) throw error;
+  if (error) {
+    throw new Error(`Gagal mengajukan pencairan dana (tabel "payout_requests"): ${error.message}`);
+  }
   return data;
 }
 
@@ -344,13 +353,13 @@ export function computeSellerBalanceSummary(
 ): SellerBalanceSummary {
   const totalEarnedNet = roundCurrency(
     ledgers
-      .filter((entry) => entry.entry_type === 'sale')
+      .filter((entry) => entry.entry_type === 'sale' || entry.entry_type === 'sale_income')
       .reduce((sum, entry) => sum + Number(entry.net_amount), 0)
   );
 
   const totalWithdrawn = roundCurrency(
     payouts
-      .filter((payout) => payout.status === 'paid')
+      .filter((payout) => payout.status === 'transferred')
       .reduce((sum, payout) => sum + Number(payout.amount), 0)
   );
 

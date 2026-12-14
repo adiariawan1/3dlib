@@ -278,9 +278,9 @@ export function UploadAssetSection({
               onChange={(e) => setRenderEngine(e.target.value as RenderEngineType)}
               className={selectClass}
             >
-              <option value="Both">Cycles &amp; Eevee</option>
+              <option value="Both">Cycles &amp; EEVEE</option>
               <option value="Cycles">Cycles</option>
-              <option value="Eevee">Eevee</option>
+              <option value="EEVEE">EEVEE</option>
             </select>
           </div>
 
@@ -307,7 +307,6 @@ export function UploadAssetSection({
             >
               <option value="personal">Personal</option>
               <option value="commercial">Commercial</option>
-              <option value="extended">Extended</option>
             </select>
           </div>
 

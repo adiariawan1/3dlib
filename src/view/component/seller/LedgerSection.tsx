@@ -14,28 +14,48 @@ interface LedgerSectionProps {
   loading: boolean;
 }
 
-type LedgerFilter = 'all' | LedgerEntryType;
+type LedgerFilter = 'all' | 'sale' | 'payout' | 'refund' | 'adjustment';
+
+const LEDGER_FILTER_OPTIONS: { id: LedgerFilter; label: string }[] = [
+  { id: 'all', label: 'Semua' },
+  { id: 'sale', label: 'Penjualan' },
+  { id: 'payout', label: 'Pencairan' },
+  { id: 'refund', label: 'Refund' },
+  { id: 'adjustment', label: 'Penyesuaian' },
+];
 
 const ENTRY_BADGE_STYLE: Record<LedgerEntryType, string> = {
+  sale_income: 'bg-lime-400/15 text-lime-300',
   sale: 'bg-lime-400/15 text-lime-300',
   payout: 'bg-sky-400/15 text-sky-300',
+  refund_deduction: 'bg-red-400/15 text-red-300',
   refund: 'bg-red-400/15 text-red-300',
   adjustment: 'bg-amber-400/15 text-amber-300',
 };
+
+function isSaleEntry(entryType: LedgerEntryType): boolean {
+  return entryType === 'sale' || entryType === 'sale_income';
+}
+
+function matchesLedgerFilter(entryType: LedgerEntryType, filter: LedgerFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'sale') return isSaleEntry(entryType);
+  if (filter === 'refund') return entryType === 'refund' || entryType === 'refund_deduction';
+  return entryType === filter;
+}
 
 export function LedgerSection({ ledgers, assets, loading }: LedgerSectionProps) {
   const [filter, setFilter] = useState<LedgerFilter>('all');
 
   const assetTitleById = new Map(assets.map((asset) => [asset.id, asset.title]));
-  const filtered =
-    filter === 'all' ? ledgers : ledgers.filter((entry) => entry.entry_type === filter);
+  const filtered = ledgers.filter((entry) => matchesLedgerFilter(entry.entry_type, filter));
 
   const totalGrossSales = ledgers
-    .filter((entry) => entry.entry_type === 'sale')
+    .filter((entry) => isSaleEntry(entry.entry_type))
     .reduce((sum, entry) => sum + Number(entry.gross_amount), 0);
 
   const totalPlatformFee = ledgers
-    .filter((entry) => entry.entry_type === 'sale')
+    .filter((entry) => isSaleEntry(entry.entry_type))
     .reduce((sum, entry) => sum + Number(entry.platform_fee), 0);
 
   const ledgerNetBalance = ledgers.reduce((sum, entry) => sum + Number(entry.net_amount), 0);
@@ -95,20 +115,20 @@ export function LedgerSection({ ledgers, assets, loading }: LedgerSectionProps) 
         </div>
 
         <div className="mt-4 flex flex-wrap gap-1.5">
-          {(['all', 'sale', 'payout', 'refund', 'adjustment'] as const).map((entryType) => {
-            const active = filter === entryType;
+          {LEDGER_FILTER_OPTIONS.map((option) => {
+            const active = filter === option.id;
             return (
               <button
-                key={entryType}
+                key={option.id}
                 type="button"
-                onClick={() => setFilter(entryType)}
+                onClick={() => setFilter(option.id)}
                 className={`rounded-xl px-3 py-1.5 text-xs font-medium transition ${
                   active
                     ? 'bg-lime-400 text-neutral-950'
                     : 'bg-white/5 text-neutral-300 hover:bg-white/10'
                 }`}
               >
-                {entryType === 'all' ? 'Semua Mutasi' : LEDGER_ENTRY_LABEL[entryType]}
+                {option.label}
               </button>
             );
           })}

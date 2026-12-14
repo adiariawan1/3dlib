@@ -54,8 +54,8 @@ const MAX_PREVIEW_FILES = 8;
 const MAX_IMAGE_FILE_BYTES = 15 * 1024 * 1024;
 const MAX_ASSET_FILE_BYTES = 250 * 1024 * 1024;
 const ALLOWED_ASSET_EXTENSIONS = ['.blend', '.zip', '.rar', '.7z'];
-const ALLOWED_RENDER_ENGINES: RenderEngineType[] = ['Cycles', 'Eevee', 'Both'];
-const ALLOWED_LICENSES: LicenseType[] = ['personal', 'commercial', 'extended'];
+const ALLOWED_RENDER_ENGINES: RenderEngineType[] = ['Cycles', 'EEVEE', 'Both'];
+const ALLOWED_LICENSES: LicenseType[] = ['personal', 'commercial'];
 
 async function requireAuthenticatedUserId(expectedUserId: string): Promise<string> {
   const {

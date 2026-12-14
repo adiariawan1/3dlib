@@ -14,6 +14,10 @@ export interface TopAssetPoint {
   net: number;
 }
 
+function isSaleLedgerEntry(entryType: SellerLedgerDetail['entry_type']): boolean {
+  return entryType === 'sale' || entryType === 'sale_income';
+}
+
 function monthKey(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
@@ -36,7 +40,7 @@ export function buildMonthlyRevenue(
 
   const byKey = new Map(points.map((point) => [point.key, point]));
   for (const entry of ledgers) {
-    if (entry.entry_type !== 'sale') continue;
+    if (!isSaleLedgerEntry(entry.entry_type)) continue;
     const point = byKey.get(monthKey(new Date(entry.created_at)));
     if (point) {
       point.net += Number(entry.net_amount);
@@ -55,7 +59,7 @@ export function buildTopAssets(
   const totals = new Map<string, TopAssetPoint>();
 
   for (const entry of ledgers) {
-    if (entry.entry_type !== 'sale') continue;
+    if (!isSaleLedgerEntry(entry.entry_type)) continue;
     const assetId = entry.order_items?.asset_id;
     const asset = assetId ? assetMap.get(assetId) : undefined;
     if (!asset) continue;

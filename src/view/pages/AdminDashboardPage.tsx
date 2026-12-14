@@ -46,7 +46,7 @@ const PAYOUT_FILTER_OPTIONS: { id: PayoutFilter; label: string }[] = [
   { id: 'all', label: 'Semua' },
   { id: 'pending', label: 'Menunggu' },
   { id: 'approved', label: 'Disetujui' },
-  { id: 'paid', label: 'Dibayar' },
+  { id: 'transferred', label: 'Ditransfer' },
   { id: 'rejected', label: 'Ditolak' },
 ];
 
@@ -232,7 +232,7 @@ interface PayoutRequestCardProps {
   payout: AdminPayoutRequest;
   adminNote: string;
   onChangeNote: (value: string) => void;
-  onProcess: (status: Extract<PayoutStatus, 'approved' | 'paid' | 'rejected'>) => void;
+  onProcess: (status: Extract<PayoutStatus, 'approved' | 'transferred' | 'rejected'>) => void;
   isBusy: boolean;
 }
 
@@ -305,10 +305,10 @@ function PayoutRequestCard({
             <button
               type="button"
               disabled={isBusy}
-              onClick={() => onProcess('paid')}
+              onClick={() => onProcess('transferred')}
               className="rounded-xl bg-lime-400 px-4 py-2 text-xs font-bold text-neutral-950 transition hover:bg-lime-300 disabled:opacity-60"
             >
-              {isBusy ? 'Memproses...' : 'Tandai Lunas'}
+              {isBusy ? 'Memproses...' : 'Tandai Ditransfer'}
             </button>
             <button
               type="button"
@@ -386,7 +386,7 @@ export function AdminDashboardPage() {
       all: payoutRequests.length,
       pending: 0,
       approved: 0,
-      paid: 0,
+      transferred: 0,
       rejected: 0,
     };
     for (const item of payoutRequests) {
@@ -574,12 +574,12 @@ export function AdminDashboardPage() {
 
   const handleProcessPayout = async (
     payout: AdminPayoutRequest,
-    status: Extract<PayoutStatus, 'approved' | 'paid' | 'rejected'>
+    status: Extract<PayoutStatus, 'approved' | 'transferred' | 'rejected'>
   ) => {
     const customNote = (payoutNotes[payout.id] ?? '').trim();
     const defaultNotes: Record<typeof status, string> = {
       approved: 'Disetujui untuk transfer.',
-      paid: 'Transfer selesai diproses.',
+      transferred: 'Transfer selesai diproses.',
       rejected: 'Pengajuan pencairan ditolak.',
     };
 
@@ -600,7 +600,7 @@ export function AdminDashboardPage() {
       admin.refresh();
       const statusMessages: Record<typeof status, string> = {
         approved: `Pencairan ${formatRupiah(payout.amount)} disetujui.`,
-        paid: `Pencairan ${formatRupiah(payout.amount)} ditandai lunas.`,
+        transferred: `Pencairan ${formatRupiah(payout.amount)} ditandai ditransfer.`,
         rejected: `Pencairan ${formatRupiah(payout.amount)} ditolak.`,
       };
       setFeedback({ type: 'success', text: statusMessages[status] });

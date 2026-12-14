@@ -719,19 +719,19 @@ export function WorkspaceDrawer({
                                 await processPayoutRequest({
                                   payoutId: payout.id,
                                   adminId: profile.id,
-                                  status: 'paid',
+                                  status: 'transferred',
                                   adminNote: 'Transfer selesai diproses.',
                                 });
                                 setPayoutList(await fetchAllPayoutRequests());
                                 setStatusMessage({
                                   type: 'success',
-                                  text: `Pencairan ${formatRupiah(payout.amount)} ditandai lunas.`,
+                                  text: `Pencairan ${formatRupiah(payout.amount)} ditandai ditransfer.`,
                                 });
                               }, 'Gagal memproses pencairan')
                             }
                             className="rounded-lg bg-lime-400 px-3 py-1 font-bold text-neutral-950 hover:bg-lime-300 disabled:opacity-60"
                           >
-                            Tandai Lunas
+                            Tandai Ditransfer
                           </button>
                           <button
                             type="button"
