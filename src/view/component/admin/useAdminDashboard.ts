@@ -1,0 +1,192 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  fetchAllPayoutRequests,
+  fetchPendingAssets,
+} from '../../../lib/api/admin.api';
+import {
+  fetchApprovedAssets,
+  fetchCategories,
+} from '../../../lib/api/assets.api';
+import { getErrorMessage } from '../../../lib/format';
+import { supabase } from '../../../lib/supabase/client';
+import type { CategoryRow } from '../../../types/database.types';
+
+async function fetchRecentlyReviewedAssets() {
+  const { data, error } = await supabase
+    .from('assets')
+    .select(`
+      id, title, price, status, rejection_reason, updated_at, thumbnail_url,
+      blender_version, render_engine,
+      categories ( id, name, slug ),
+      profiles!assets_seller_id_fkey ( id, username, store_name )
+    `)
+    .in('status', ['published', 'rejected'])
+    .order('updated_at', { ascending: false })
+    .limit(12);
+
+  if (error || !data) return [];
+  return data;
+}
+
+export type AdminPendingAsset = Awaited<ReturnType<typeof fetchPendingAssets>>[number];
+export type AdminPublishedAsset = Awaited<ReturnType<typeof fetchApprovedAssets>>[number];
+export type AdminPayoutRequest = Awaited<ReturnType<typeof fetchAllPayoutRequests>>[number];
+export type AdminReviewedAsset = Awaited<ReturnType<typeof fetchRecentlyReviewedAssets>>[number];
+
+export interface AdminDashboardData {
+  pendingAssets: AdminPendingAsset[];
+  publishedAssets: AdminPublishedAsset[];
+  recentlyReviewedAssets: AdminReviewedAsset[];
+  payoutRequests: AdminPayoutRequest[];
+  categories: CategoryRow[];
+}
+
+export interface AdminDashboardState {
+  data: AdminDashboardData | null;
+  loading: boolean;
+  error: string | null;
+  realtimeConnected: boolean;
+  lastRealtimeSyncAt: string | null;
+  lastRealtimeTable: string | null;
+  refresh: () => void;
+}
+
+interface InternalState {
+  key: string;
+  data: AdminDashboardData | null;
+  error: string | null;
+}
+
+async function loadAdminDashboard(): Promise<AdminDashboardData> {
+  const [
+    pendingAssets,
+    publishedAssets,
+    payoutRequests,
+    categories,
+    recentlyReviewedAssets,
+  ] = await Promise.all([
+    fetchPendingAssets(),
+    fetchApprovedAssets(),
+    fetchAllPayoutRequests(),
+    fetchCategories(),
+    fetchRecentlyReviewedAssets(),
+  ]);
+
+  return {
+    pendingAssets: pendingAssets ?? [],
+    publishedAssets: publishedAssets ?? [],
+    recentlyReviewedAssets,
+    payoutRequests: payoutRequests ?? [],
+    categories: categories ?? [],
+  };
+}
+
+const REALTIME_TABLE_LABELS: Record<string, string> = {
+  assets: 'Aset 3D',
+  payout_requests: 'Pencairan Dana',
+  categories: 'Kategori',
+};
+
+export function useAdminDashboard(adminId: string | null): AdminDashboardState {
+  const [version, setVersion] = useState(0);
+  const [state, setState] = useState<InternalState>({
+    key: '',
+    data: null,
+    error: null,
+  });
+  const [realtimeConnected, setRealtimeConnected] = useState(false);
+  const [lastRealtimeSyncAt, setLastRealtimeSyncAt] = useState<string | null>(null);
+  const [lastRealtimeTable, setLastRealtimeTable] = useState<string | null>(null);
+
+  const requestKey = adminId ? `${adminId}|${version}` : '';
+
+  useEffect(() => {
+    if (!adminId) return;
+    let cancelled = false;
+
+    loadAdminDashboard()
+      .then((data) => {
+        if (!cancelled) {
+          setState({ key: requestKey, data, error: null });
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setState((prev) => ({
+            key: requestKey,
+            data: prev.key.startsWith(`${adminId}|`) ? prev.data : null,
+            error: getErrorMessage(err, 'Gagal memuat data dasbor moderasi admin'),
+          }));
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [adminId, requestKey]);
+
+  useEffect(() => {
+    if (!adminId) return;
+    let cancelled = false;
+    let debounceTimer: number | null = null;
+
+    const scheduleRefresh = (table: string) => {
+      if (cancelled) return;
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      debounceTimer = window.setTimeout(() => {
+        if (cancelled) return;
+        setLastRealtimeSyncAt(new Date().toISOString());
+        setLastRealtimeTable(REALTIME_TABLE_LABELS[table] ?? table);
+        setVersion((current) => current + 1);
+      }, 250);
+    };
+
+    const channel = supabase
+      .channel(`admin-moderation-live-${adminId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'assets' },
+        () => scheduleRefresh('assets')
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'payout_requests' },
+        () => scheduleRefresh('payout_requests')
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'categories' },
+        () => scheduleRefresh('categories')
+      )
+      .subscribe((status) => {
+        if (!cancelled) {
+          setRealtimeConnected(status === 'SUBSCRIBED');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      void supabase.removeChannel(channel);
+    };
+  }, [adminId]);
+
+  const belongsToAdmin = adminId !== null && state.key.startsWith(`${adminId}|`);
+  const refresh = useCallback(() => {
+    setVersion((current) => current + 1);
+  }, []);
+
+  return {
+    data: belongsToAdmin ? state.data : null,
+    loading: adminId !== null && state.key !== requestKey,
+    error: belongsToAdmin ? state.error : null,
+    realtimeConnected: adminId !== null && realtimeConnected,
+    lastRealtimeSyncAt: adminId !== null ? lastRealtimeSyncAt : null,
+    lastRealtimeTable: adminId !== null ? lastRealtimeTable : null,
+    refresh,
+  };
+}

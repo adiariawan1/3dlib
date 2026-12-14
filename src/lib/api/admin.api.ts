@@ -8,7 +8,7 @@ import type {
 export interface ReviewAssetInput {
   assetId: string;
   adminId: string;
-  decision: 'approved' | 'rejected';
+  decision: 'published' | 'rejected';
   rejectionReason?: string;
 }
 
@@ -17,6 +17,41 @@ export interface ProcessPayoutInput {
   adminId: string;
   status: Extract<PayoutStatus, 'approved' | 'paid' | 'rejected'>;
   adminNote?: string;
+}
+
+const MAX_REJECTION_REASON_LENGTH = 1000;
+const MAX_ADMIN_NOTE_LENGTH = 500;
+const ALLOWED_PAYOUT_DECISIONS: Extract<PayoutStatus, 'approved' | 'paid' | 'rejected'>[] = [
+  'approved',
+  'paid',
+  'rejected',
+];
+
+async function requireAdminUserId(expectedAdminId: string): Promise<string> {
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    throw new Error('Sesi autentikasi tidak valid. Silakan masuk sebagai admin.');
+  }
+
+  if (expectedAdminId.trim() !== user.id) {
+    throw new Error('Identitas admin tidak cocok dengan sesi aktif.');
+  }
+
+  const { data: profile, error: profileError } = await supabase
+    .from('profiles')
+    .select('role')
+    .eq('id', user.id)
+    .single();
+
+  if (profileError || profile.role !== 'admin') {
+    throw new Error('Aksi ini hanya diperbolehkan untuk Moderator Admin.');
+  }
+
+  return user.id;
 }
 
 export async function fetchPendingAssets() {
@@ -35,7 +70,19 @@ export async function fetchPendingAssets() {
 }
 
 export async function reviewAsset(input: ReviewAssetInput): Promise<AssetRow> {
-  if (input.decision === 'rejected' && !input.rejectionReason?.trim()) {
+  const verifiedAdminId = await requireAdminUserId(input.adminId);
+  const cleanAssetId = input.assetId.trim();
+
+  if (!cleanAssetId) {
+    throw new Error('ID aset yang akan ditinjau tidak valid.');
+  }
+
+  if (input.decision !== 'published' && input.decision !== 'rejected') {
+    throw new Error('Keputusan moderasi hanya boleh "published" atau "rejected".');
+  }
+
+  const trimmedReason = input.rejectionReason?.trim() ?? '';
+  if (input.decision === 'rejected' && !trimmedReason) {
     throw new Error('Alasan penolakan wajib diisi saat menolak aset');
   }
 
@@ -43,11 +90,14 @@ export async function reviewAsset(input: ReviewAssetInput): Promise<AssetRow> {
     .from('assets')
     .update({
       status: input.decision,
-      rejection_reason: input.decision === 'rejected' ? input.rejectionReason!.trim() : null,
-      reviewed_by: input.adminId,
+      rejection_reason:
+        input.decision === 'rejected'
+          ? trimmedReason.slice(0, MAX_REJECTION_REASON_LENGTH)
+          : null,
+      reviewed_by: verifiedAdminId,
       updated_at: new Date().toISOString(),
     })
-    .eq('id', input.assetId)
+    .eq('id', cleanAssetId)
     .select()
     .single();
 
@@ -76,15 +126,47 @@ export async function fetchAllPayoutRequests(statusFilter?: PayoutStatus) {
 export async function processPayoutRequest(
   input: ProcessPayoutInput
 ): Promise<PayoutRequestRow> {
+  const verifiedAdminId = await requireAdminUserId(input.adminId);
+  const cleanPayoutId = input.payoutId.trim();
+
+  if (!cleanPayoutId) {
+    throw new Error('ID pengajuan pencairan tidak valid.');
+  }
+
+  if (!ALLOWED_PAYOUT_DECISIONS.includes(input.status)) {
+    throw new Error('Status pencairan hanya boleh approved, paid, atau rejected.');
+  }
+
+  // Pastikan transisi status sah agar pencairan yang sudah selesai/ditolak tidak diproses ganda
+  const { data: currentPayout, error: fetchError } = await supabase
+    .from('payout_requests')
+    .select('id, status')
+    .eq('id', cleanPayoutId)
+    .single();
+
+  if (fetchError) throw fetchError;
+
+  if (currentPayout.status === 'paid' || currentPayout.status === 'rejected') {
+    throw new Error(
+      'Pengajuan pencairan yang sudah lunas atau ditolak tidak dapat diubah kembali.'
+    );
+  }
+
+  if (currentPayout.status === 'approved' && input.status === 'approved') {
+    throw new Error('Pengajuan pencairan ini sudah berstatus disetujui.');
+  }
+
+  const cleanNote = input.adminNote?.trim().slice(0, MAX_ADMIN_NOTE_LENGTH) || null;
+
   const { data, error } = await supabase
     .from('payout_requests')
     .update({
       status: input.status,
-      admin_note: input.adminNote ?? null,
-      processed_by: input.adminId,
+      admin_note: cleanNote,
+      processed_by: verifiedAdminId,
       processed_at: new Date().toISOString(),
     })
-    .eq('id', input.payoutId)
+    .eq('id', cleanPayoutId)
     .select()
     .single();
 

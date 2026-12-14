@@ -10,7 +10,7 @@ export type Json =
 export type UserRole = 'buyer' | 'seller' | 'admin';
 export type RenderEngineType = 'Cycles' | 'Eevee' | 'Both';
 export type LicenseType = 'personal' | 'commercial' | 'extended';
-export type AssetStatus = 'draft' | 'pending_review' | 'approved' | 'rejected';
+export type AssetStatus = 'draft' | 'pending_review' | 'published' | 'rejected';
 export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'refunded';
 export type PayoutStatus = 'pending' | 'approved' | 'paid' | 'rejected';
 export type LedgerEntryType = 'sale' | 'payout' | 'refund' | 'adjustment';
@@ -152,7 +152,29 @@ export interface Database {
           created_at?: string;
           updated_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: 'assets_seller_id_fkey';
+            columns: ['seller_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'assets_reviewed_by_fkey';
+            columns: ['reviewed_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'assets_category_id_fkey';
+            columns: ['category_id'];
+            isOneToOne: false;
+            referencedRelation: 'categories';
+            referencedColumns: ['id'];
+          },
+        ];
       };
       orders: {
         Row: {
@@ -191,7 +213,15 @@ export interface Database {
           paid_at?: string | null;
           created_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: 'orders_buyer_id_fkey';
+            columns: ['buyer_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
       };
       order_items: {
         Row: {
@@ -227,7 +257,29 @@ export interface Database {
           download_count?: number;
           created_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: 'order_items_order_id_fkey';
+            columns: ['order_id'];
+            isOneToOne: false;
+            referencedRelation: 'orders';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'order_items_asset_id_fkey';
+            columns: ['asset_id'];
+            isOneToOne: false;
+            referencedRelation: 'assets';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'order_items_seller_id_fkey';
+            columns: ['seller_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
       };
       payout_requests: {
         Row: {
@@ -269,7 +321,22 @@ export interface Database {
           processed_at?: string | null;
           created_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: 'payout_requests_seller_id_fkey';
+            columns: ['seller_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'payout_requests_processed_by_fkey';
+            columns: ['processed_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
       };
       seller_ledgers: {
         Row: {
@@ -308,18 +375,118 @@ export interface Database {
           description?: string | null;
           created_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: 'seller_ledgers_seller_id_fkey';
+            columns: ['seller_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'seller_ledgers_order_item_id_fkey';
+            columns: ['order_item_id'];
+            isOneToOne: false;
+            referencedRelation: 'order_items';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'seller_ledgers_payout_id_fkey';
+            columns: ['payout_id'];
+            isOneToOne: false;
+            referencedRelation: 'payout_requests';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      asset_reviews: {
+        Row: {
+          id: string;
+          asset_id: string;
+          buyer_id: string;
+          order_item_id: string;
+          rating: number;
+          title: string | null;
+          comment: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          asset_id: string;
+          buyer_id: string;
+          order_item_id: string;
+          rating: number;
+          title?: string | null;
+          comment?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          asset_id?: string;
+          buyer_id?: string;
+          order_item_id?: string;
+          rating?: number;
+          title?: string | null;
+          comment?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'asset_reviews_asset_id_fkey';
+            columns: ['asset_id'];
+            isOneToOne: false;
+            referencedRelation: 'assets';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'asset_reviews_buyer_id_fkey';
+            columns: ['buyer_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'asset_reviews_order_item_id_fkey';
+            columns: ['order_item_id'];
+            isOneToOne: true;
+            referencedRelation: 'order_items';
+            referencedColumns: ['id'];
+          },
+        ];
       };
     };
     Views: {
-      [_ in never]: never;
+      asset_rating_summary: {
+        Row: {
+          asset_id: string;
+          review_count: number;
+          average_rating: number;
+        };
+        Relationships: [];
+      };
     };
     Functions: {
+      activate_seller_studio: {
+        Args: {
+          p_store_name: string;
+        };
+        Returns: Database['public']['Tables']['profiles']['Row'];
+      };
       increment_download_count: {
         Args: {
           p_order_item_id: string;
         };
         Returns: undefined;
+      };
+      simulate_order_payment: {
+        Args: {
+          p_order_id: string;
+          p_payment_method?: string;
+        };
+        Returns: Database['public']['Tables']['orders']['Row'];
       };
     };
     Enums: {
@@ -337,7 +504,7 @@ export interface Database {
   };
 }
 
-// 3. EKSPOR ALIAS BARIS TABEL UNTUK AUTH.SERVICE.TS, ASSETS.API.TS, DAN ORDERS.API.TS
+// 3. EKSPOR ALIAS BARIS TABEL UNTUK AUTH.SERVICE.TS, ASSETS.API.TS, ORDERS.API.TS, DAN REVIEWS.API.TS
 export type ProfileRow = Database['public']['Tables']['profiles']['Row'];
 export type CategoryRow = Database['public']['Tables']['categories']['Row'];
 export type AssetRow = Database['public']['Tables']['assets']['Row'];
@@ -345,3 +512,5 @@ export type OrderRow = Database['public']['Tables']['orders']['Row'];
 export type OrderItemRow = Database['public']['Tables']['order_items']['Row'];
 export type PayoutRequestRow = Database['public']['Tables']['payout_requests']['Row'];
 export type SellerLedgerRow = Database['public']['Tables']['seller_ledgers']['Row'];
+export type AssetReviewRow = Database['public']['Tables']['asset_reviews']['Row'];
+export type AssetRatingSummaryRow = Database['public']['Views']['asset_rating_summary']['Row'];

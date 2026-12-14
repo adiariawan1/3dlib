@@ -27,28 +27,120 @@ export interface SellerBalanceSummary {
 }
 
 const PLATFORM_FEE_RATE = 0.1;
+const MAX_PAYMENT_METHOD_LENGTH = 80;
+
+function roundCurrency(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+async function requireAuthenticatedUserId(expectedUserId: string): Promise<string> {
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+
+  if (error || !user) {
+    throw new Error('Sesi autentikasi tidak valid. Silakan masuk kembali.');
+  }
+
+  if (expectedUserId.trim() !== user.id) {
+    throw new Error('Identitas pengguna tidak cocok dengan sesi aktif.');
+  }
+
+  return user.id;
+}
+
+function assertSafeStoragePath(filePath: string): string {
+  const cleaned = filePath.trim();
+  if (!cleaned || cleaned.startsWith('/') || cleaned.includes('..')) {
+    throw new Error('Lokasi berkas aset tidak valid.');
+  }
+  return cleaned;
+}
+
+function generateOrderCode(): string {
+  const randomSuffix =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase()
+      : String(Math.floor(100000 + Math.random() * 900000));
+  return `ORD-${Date.now()}-${randomSuffix}`;
+}
 
 export async function createOrder(
   buyerId: string,
   items: CheckoutItemInput[],
   paymentMethod: string
 ): Promise<OrderRow> {
-  if (items.length === 0) {
+  const verifiedBuyerId = await requireAuthenticatedUserId(buyerId);
+
+  const uniqueAssetIds = Array.from(
+    new Set(items.map((item) => item.assetId.trim()).filter((id) => id.length > 0))
+  );
+
+  if (uniqueAssetIds.length === 0) {
     throw new Error('Keranjang belanja tidak boleh kosong');
   }
 
-  const totalAmount = items.reduce((sum, item) => sum + item.price, 0);
-  const platformFeeTotal = Math.round(totalAmount * PLATFORM_FEE_RATE);
-  const orderCode = `ORD-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+  // Ambil harga & seller_id asli dari database agar state keranjang lokal tidak dapat dimanipulasi
+  const { data: liveAssets, error: assetsError } = await supabase
+    .from('assets')
+    .select('id, seller_id, title, price, status')
+    .in('id', uniqueAssetIds)
+    .eq('status', 'published');
+
+  if (assetsError) throw assetsError;
+
+  const assetById = new Map((liveAssets ?? []).map((asset) => [asset.id, asset]));
+  if (assetById.size !== uniqueAssetIds.length) {
+    throw new Error(
+      'Sebagian aset di keranjang tidak lagi tersedia atau belum dipublikasikan. Silakan perbarui keranjang Anda.'
+    );
+  }
+
+  const verifiedItems = uniqueAssetIds.map((assetId) => {
+    const asset = assetById.get(assetId)!;
+
+    if (asset.seller_id === verifiedBuyerId) {
+      throw new Error(
+        `Anda tidak dapat membeli aset milik studio Anda sendiri ("${asset.title}"). Hapus dari keranjang terlebih dahulu.`
+      );
+    }
+
+    const rawPrice = Number(asset.price);
+    if (!Number.isFinite(rawPrice) || rawPrice < 0) {
+      throw new Error(`Harga aset "${asset.title}" tidak valid.`);
+    }
+
+    const price = roundCurrency(rawPrice);
+    const fee = roundCurrency(price * PLATFORM_FEE_RATE);
+    const sellerNet = roundCurrency(price - fee);
+    return {
+      asset_id: asset.id,
+      seller_id: asset.seller_id,
+      price_at_purchase: price,
+      platform_fee: fee,
+      seller_net_amount: sellerNet,
+    };
+  });
+
+  const totalAmount = roundCurrency(
+    verifiedItems.reduce((sum, item) => sum + item.price_at_purchase, 0)
+  );
+  const platformFeeTotal = roundCurrency(
+    verifiedItems.reduce((sum, item) => sum + item.platform_fee, 0)
+  );
+  const cleanPaymentMethod =
+    paymentMethod.trim().slice(0, MAX_PAYMENT_METHOD_LENGTH) || 'QRIS Instan (Simulasi)';
+  const orderCode = generateOrderCode();
 
   const { data: order, error: orderError } = await supabase
     .from('orders')
     .insert({
       order_code: orderCode,
-      buyer_id: buyerId,
+      buyer_id: verifiedBuyerId,
       total_amount: totalAmount,
       platform_fee_total: platformFeeTotal,
-      payment_method: paymentMethod,
+      payment_method: cleanPaymentMethod,
       status: 'pending',
     })
     .select()
@@ -56,25 +148,56 @@ export async function createOrder(
 
   if (orderError) throw orderError;
 
-  const orderItemsPayload = items.map((item) => {
-    const fee = Math.round(item.price * PLATFORM_FEE_RATE);
-    return {
-      order_id: order.id,
-      asset_id: item.assetId,
-      seller_id: item.sellerId,
-      price_at_purchase: item.price,
-      platform_fee: fee,
-      seller_net_amount: item.price - fee,
-    };
-  });
+  const orderItemsPayload = verifiedItems.map((item) => ({
+    order_id: order.id,
+    ...item,
+  }));
 
   const { error: itemsError } = await supabase
     .from('order_items')
     .insert(orderItemsPayload);
 
-  if (itemsError) throw itemsError;
+  if (itemsError) {
+    // Upaya pembersihan terbaik bila insert item pesanan gagal agar tidak meninggalkan order kosong
+    await supabase
+      .from('orders')
+      .delete()
+      .eq('id', order.id)
+      .eq('buyer_id', verifiedBuyerId)
+      .eq('status', 'pending');
+    throw itemsError;
+  }
 
   return order;
+}
+
+export async function simulateOrderPayment(
+  orderId: string,
+  paymentMethod: string
+): Promise<OrderRow> {
+  const cleanOrderId = orderId.trim();
+  if (!cleanOrderId) {
+    throw new Error('ID pesanan tidak valid.');
+  }
+
+  const cleanPaymentMethod =
+    paymentMethod.trim().slice(0, MAX_PAYMENT_METHOD_LENGTH) || 'QRIS Simulasi';
+
+  const { data, error } = await supabase.rpc('simulate_order_payment', {
+    p_order_id: cleanOrderId,
+    p_payment_method: cleanPaymentMethod,
+  });
+
+  if (error) {
+    if (error.message.includes('simulate_order_payment')) {
+      throw new Error(
+        'Fungsi RPC simulate_order_payment belum tersedia di Supabase. Jalankan skrip SQL setup di Supabase SQL Editor terlebih dahulu.'
+      );
+    }
+    throw error;
+  }
+
+  return data;
 }
 
 export async function fetchBuyerOrders(buyerId: string) {
@@ -83,8 +206,13 @@ export async function fetchBuyerOrders(buyerId: string) {
     .select(`
       id, order_code, total_amount, status, payment_method, paid_at, created_at,
       order_items (
-        id, price_at_purchase, download_count,
-        assets ( id, title, slug, thumbnail_url, file_path, blender_version )
+        id, asset_id, price_at_purchase, download_count, created_at,
+        assets (
+          id, title, slug, thumbnail_url, preview_images, file_path, file_size_bytes,
+          blender_version, render_engine, poly_count, is_rigged, has_textures, license,
+          categories ( id, name, slug ),
+          profiles!assets_seller_id_fkey ( id, username, store_name )
+        )
       )
     `)
     .eq('buyer_id', buyerId)
@@ -95,9 +223,10 @@ export async function fetchBuyerOrders(buyerId: string) {
 }
 
 export async function getAssetDownloadUrl(filePath: string): Promise<string> {
+  const safePath = assertSafeStoragePath(filePath);
   const { data, error } = await supabase.storage
     .from('asset-files')
-    .createSignedUrl(filePath, 60);
+    .createSignedUrl(safePath, 60);
 
   if (error || !data) {
     throw error ?? new Error('Gagal membuat tautan unduhan sementara');
@@ -110,10 +239,15 @@ export async function downloadPurchasedAsset(
   orderItemId: string,
   filePath: string
 ): Promise<string> {
+  const cleanOrderItemId = orderItemId.trim();
+  if (!cleanOrderItemId) {
+    throw new Error('ID item pesanan tidak valid.');
+  }
+
   const signedUrl = await getAssetDownloadUrl(filePath);
 
   const { error } = await supabase.rpc('increment_download_count', {
-    p_order_item_id: orderItemId,
+    p_order_item_id: cleanOrderItemId,
   });
 
   if (error) throw error;
@@ -144,17 +278,57 @@ export async function fetchSellerPayoutRequests(
   return data;
 }
 
+export async function fetchSellerLedgerDetails(sellerId: string) {
+  const { data, error } = await supabase
+    .from('seller_ledgers')
+    .select(`
+      *,
+      order_items ( id, asset_id, price_at_purchase )
+    `)
+    .eq('seller_id', sellerId)
+    .order('created_at', { ascending: false });
+
+  if (error) throw error;
+  return data;
+}
+
 export async function requestSellerPayout(
   input: CreatePayoutInput
 ): Promise<PayoutRequestRow> {
+  const verifiedSellerId = await requireAuthenticatedUserId(input.sellerId);
+
+  if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    throw new Error('Nominal pencairan harus lebih besar dari nol');
+  }
+
+  const bankName = input.bankName.trim();
+  const accountNumber = input.accountNumber.trim();
+  const accountHolder = input.accountHolder.trim();
+
+  if (bankName.length < 2 || bankName.length > 80) {
+    throw new Error('Nama bank atau e-wallet harus diisi (2-80 karakter).');
+  }
+  if (accountNumber.length < 4 || accountNumber.length > 40) {
+    throw new Error('Nomor rekening atau tujuan transfer tidak valid (4-40 karakter).');
+  }
+  if (accountHolder.length < 2 || accountHolder.length > 100) {
+    throw new Error('Nama pemilik rekening wajib diisi (2-100 karakter).');
+  }
+
+  const requestedAmount = roundCurrency(input.amount);
+  const balance = await getSellerBalanceSummary(verifiedSellerId);
+  if (requestedAmount > balance.availableBalance) {
+    throw new Error('Nominal pencairan melebihi saldo tersedia Anda saat ini.');
+  }
+
   const { data, error } = await supabase
     .from('payout_requests')
     .insert({
-      seller_id: input.sellerId,
-      amount: input.amount,
-      bank_name: input.bankName,
-      account_number: input.accountNumber,
-      account_holder: input.accountHolder,
+      seller_id: verifiedSellerId,
+      amount: requestedAmount,
+      bank_name: bankName,
+      account_number: accountNumber,
+      account_holder: accountHolder,
       status: 'pending',
     })
     .select()
@@ -162,6 +336,40 @@ export async function requestSellerPayout(
 
   if (error) throw error;
   return data;
+}
+
+export function computeSellerBalanceSummary(
+  ledgers: Pick<SellerLedgerRow, 'entry_type' | 'net_amount'>[],
+  payouts: Pick<PayoutRequestRow, 'status' | 'amount'>[]
+): SellerBalanceSummary {
+  const totalEarnedNet = roundCurrency(
+    ledgers
+      .filter((entry) => entry.entry_type === 'sale')
+      .reduce((sum, entry) => sum + Number(entry.net_amount), 0)
+  );
+
+  const totalWithdrawn = roundCurrency(
+    payouts
+      .filter((payout) => payout.status === 'paid')
+      .reduce((sum, payout) => sum + Number(payout.amount), 0)
+  );
+
+  const pendingPayoutAmount = roundCurrency(
+    payouts
+      .filter((payout) => payout.status === 'pending' || payout.status === 'approved')
+      .reduce((sum, payout) => sum + Number(payout.amount), 0)
+  );
+
+  const currentLedgerBalance = roundCurrency(
+    ledgers.reduce((sum, entry) => sum + Number(entry.net_amount), 0)
+  );
+
+  return {
+    totalEarnedNet,
+    totalWithdrawn,
+    pendingPayoutAmount,
+    availableBalance: Math.max(0, roundCurrency(currentLedgerBalance - pendingPayoutAmount)),
+  };
 }
 
 export async function getSellerBalanceSummary(
@@ -172,27 +380,5 @@ export async function getSellerBalanceSummary(
     fetchSellerPayoutRequests(sellerId),
   ]);
 
-  const totalEarnedNet = ledgers
-    .filter((entry) => entry.entry_type === 'sale')
-    .reduce((sum, entry) => sum + Number(entry.net_amount), 0);
-
-  const totalWithdrawn = payouts
-    .filter((payout) => payout.status === 'paid')
-    .reduce((sum, payout) => sum + Number(payout.amount), 0);
-
-  const pendingPayoutAmount = payouts
-    .filter((payout) => payout.status === 'pending' || payout.status === 'approved')
-    .reduce((sum, payout) => sum + Number(payout.amount), 0);
-
-  const currentLedgerBalance = ledgers.reduce(
-    (sum, entry) => sum + Number(entry.net_amount),
-    0
-  );
-
-  return {
-    totalEarnedNet,
-    totalWithdrawn,
-    pendingPayoutAmount,
-    availableBalance: Math.max(0, currentLedgerBalance - pendingPayoutAmount),
-  };
+  return computeSellerBalanceSummary(ledgers, payouts);
 }

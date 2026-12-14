@@ -8,6 +8,7 @@ export interface MarketplaceAssetItem {
   description: string | null;
   price: number;
   thumbnail_url: string;
+  preview_images?: string[];
   blender_version: string;
   render_engine: RenderEngineType;
   poly_count: number | null;
@@ -29,3 +30,14 @@ export interface MarketplaceAssetItem {
 }
 
 export type WorkspaceTab = 'cart' | 'downloads' | 'seller' | 'admin';
+
+export type SellerStudioSection = 'overview' | 'upload' | 'assets' | 'ledger' | 'payout';
+
+export type LibraryTab = 'collection' | 'orders';
+
+export interface SimulatedOrderTarget {
+  id: string;
+  orderCode: string;
+  totalAmount: number;
+  itemCount?: number;
+}
