@@ -75,12 +75,9 @@ export function useBuyerLibrary(buyerId: string | null): BuyerLibraryState {
 
     const reviewsPromise = fetchBuyerReviews(buyerId)
       .then((rows) => ({ rows, warning: null as string | null }))
-      .catch((err: unknown) => ({
+      .catch(() => ({
         rows: [] as AssetReviewRow[],
-        warning: getErrorMessage(
-          err,
-          'Tabel ulasan belum siap. Pastikan migrasi SQL asset_reviews sudah dijalankan.'
-        ),
+        warning: 'Layanan ulasan sedang tidak tersedia saat ini.',
       }));
 
     Promise.all([fetchBuyerOrders(buyerId), reviewsPromise])

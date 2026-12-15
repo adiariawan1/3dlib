@@ -8,7 +8,8 @@ export type RealtimeTable =
   | 'order_items'
   | 'payout_requests'
   | 'seller_ledgers'
-  | 'asset_reviews';
+  | 'asset_reviews'
+  | 'platform_treasury';
 
 export interface RealtimeChangePayload {
   table: RealtimeTable;

@@ -50,20 +50,21 @@ stable
 security definer
 set search_path = public
 as $$
-  select exists (
-    select 1
-    from public.profiles p
-    where p.id = auth.uid()
-      and p.role = 'admin'
-      and p.is_active is not false
-  );
+  select auth.uid() is not null
+    and exists (
+      select 1
+      from public.profiles p
+      where p.id = auth.uid()
+        and p.role = 'admin'
+        and p.is_active is not false
+    );
 $$;
 
 revoke all on function public.is_seller_or_admin() from public, anon;
 grant execute on function public.is_seller_or_admin() to authenticated;
 
-revoke all on function public.is_admin_user() from public, anon;
-grant execute on function public.is_admin_user() to authenticated;
+revoke all on function public.is_admin_user() from public;
+grant execute on function public.is_admin_user() to anon, authenticated;
 
 -- ---------------------------------------------------------------------
 -- 2. `public.orders` — PERMISSIVE + RESTRICTIVE + GRANT

@@ -14,7 +14,7 @@ import {
   reviewAsset,
 } from '../../lib/api/admin.api';
 import { formatRupiah, getErrorMessage } from '../../lib/format';
-import type { ProfileRow, UserRole } from '../../types/database.types';
+import type { PaymentStatus, ProfileRow, UserRole } from '../../types/database.types';
 import type {
   MarketplaceAssetItem,
   SimulatedOrderTarget,
@@ -54,6 +54,20 @@ const ROLE_TAG: Record<UserRole, { label: string; dotClass: string; textClass: s
   buyer: { label: 'Pembeli', dotClass: 'bg-sky-400', textClass: 'text-sky-300' },
   seller: { label: 'Kreator', dotClass: 'bg-lime-400', textClass: 'text-lime-300' },
   admin: { label: 'Admin', dotClass: 'bg-amber-400', textClass: 'text-amber-300' },
+};
+
+const ORDER_STATUS_LABEL: Record<PaymentStatus, string> = {
+  paid: 'Lunas',
+  pending: 'Menunggu',
+  failed: 'Gagal',
+  refunded: 'Dikembalikan',
+};
+
+const ORDER_STATUS_STYLE: Record<PaymentStatus, string> = {
+  paid: 'bg-sky-400/20 text-sky-200',
+  pending: 'bg-amber-400/20 text-amber-300',
+  failed: 'bg-red-400/20 text-red-300',
+  refunded: 'bg-neutral-400/20 text-neutral-300',
 };
 
 function getTabClass(tab: WorkspaceTab, active: boolean, role: UserRole | 'guest'): string {
@@ -435,13 +449,9 @@ export function WorkspaceDrawer({
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="truncate font-mono text-neutral-300">{order.order_code}</span>
                       <span
-                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
-                          order.status === 'paid'
-                            ? 'bg-sky-400/20 text-sky-200'
-                            : 'bg-amber-400/20 text-amber-300'
-                        }`}
+                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${ORDER_STATUS_STYLE[order.status]}`}
                       >
-                        {order.status.toUpperCase()}
+                        {ORDER_STATUS_LABEL[order.status]}
                       </span>
                     </div>
 
@@ -555,7 +565,7 @@ export function WorkspaceDrawer({
 
               <div>
                 <h4 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-                  Aset Pending ({pendingAssets.length})
+                  Antrean Aset ({pendingAssets.length})
                 </h4>
                 <div className="mt-2.5 space-y-2.5">
                   {pendingAssets.length === 0 && (

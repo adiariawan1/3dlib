@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  computeAdminTreasurySummary,
+  fetchAdminTreasuryEntries,
   fetchAllPayoutRequests,
   fetchPendingAssets,
+  type AdminTreasurySummary,
 } from '../../../lib/api/admin.api';
 import {
   fetchApprovedAssets,
@@ -32,6 +35,7 @@ export type AdminPendingAsset = Awaited<ReturnType<typeof fetchPendingAssets>>[n
 export type AdminPublishedAsset = Awaited<ReturnType<typeof fetchApprovedAssets>>[number];
 export type AdminPayoutRequest = Awaited<ReturnType<typeof fetchAllPayoutRequests>>[number];
 export type AdminReviewedAsset = Awaited<ReturnType<typeof fetchRecentlyReviewedAssets>>[number];
+export type AdminTreasuryEntry = Awaited<ReturnType<typeof fetchAdminTreasuryEntries>>[number];
 
 export interface AdminDashboardData {
   pendingAssets: AdminPendingAsset[];
@@ -39,10 +43,13 @@ export interface AdminDashboardData {
   recentlyReviewedAssets: AdminReviewedAsset[];
   payoutRequests: AdminPayoutRequest[];
   categories: CategoryRow[];
+  treasuryEntries: AdminTreasuryEntry[];
 }
 
 export interface AdminDashboardState {
   data: AdminDashboardData | null;
+  treasuryEntries: AdminTreasuryEntry[];
+  treasurySummary: AdminTreasurySummary;
   loading: boolean;
   error: string | null;
   realtimeConnected: boolean;
@@ -64,12 +71,14 @@ async function loadAdminDashboard(): Promise<AdminDashboardData> {
     payoutRequests,
     categories,
     recentlyReviewedAssets,
+    treasuryEntries,
   ] = await Promise.all([
     fetchPendingAssets(),
     fetchApprovedAssets(),
     fetchAllPayoutRequests(),
     fetchCategories(),
     fetchRecentlyReviewedAssets(),
+    fetchAdminTreasuryEntries().catch(() => [] as AdminTreasuryEntry[]),
   ]);
 
   return {
@@ -78,6 +87,7 @@ async function loadAdminDashboard(): Promise<AdminDashboardData> {
     recentlyReviewedAssets,
     payoutRequests: payoutRequests ?? [],
     categories: categories ?? [],
+    treasuryEntries: treasuryEntries ?? [],
   };
 }
 
@@ -85,6 +95,7 @@ const REALTIME_TABLE_LABELS: Record<string, string> = {
   assets: 'Aset 3D',
   payout_requests: 'Pencairan Dana',
   categories: 'Kategori',
+  platform_treasury: 'Kas Admin',
 };
 
 export function useAdminDashboard(adminId: string | null): AdminDashboardState {
@@ -160,6 +171,11 @@ export function useAdminDashboard(adminId: string | null): AdminDashboardState {
         { event: '*', schema: 'public', table: 'categories' },
         () => scheduleRefresh('categories')
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'platform_treasury' },
+        () => scheduleRefresh('platform_treasury')
+      )
       .subscribe((status) => {
         if (!cancelled) {
           setRealtimeConnected(status === 'SUBSCRIBED');
@@ -176,12 +192,21 @@ export function useAdminDashboard(adminId: string | null): AdminDashboardState {
   }, [adminId]);
 
   const belongsToAdmin = adminId !== null && state.key.startsWith(`${adminId}|`);
+  const data = belongsToAdmin ? state.data : null;
+  const treasuryEntries = useMemo(() => data?.treasuryEntries ?? [], [data]);
+  const treasurySummary = useMemo(
+    () => computeAdminTreasurySummary(treasuryEntries),
+    [treasuryEntries]
+  );
+
   const refresh = useCallback(() => {
     setVersion((current) => current + 1);
   }, []);
 
   return {
-    data: belongsToAdmin ? state.data : null,
+    data,
+    treasuryEntries,
+    treasurySummary,
     loading: adminId !== null && state.key !== requestKey,
     error: belongsToAdmin ? state.error : null,
     realtimeConnected: adminId !== null && realtimeConnected,

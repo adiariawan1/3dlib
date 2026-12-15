@@ -1,6 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { processPayoutRequest, reviewAsset } from '../../lib/api/admin.api';
+import {
+  processPayoutRequest,
+  reviewAsset,
+  withdrawAdminTreasury,
+} from '../../lib/api/admin.api';
 import {
   formatBytes,
   formatDateTime,
@@ -8,7 +12,10 @@ import {
   formatRupiah,
   getErrorMessage,
 } from '../../lib/format';
-import type { PayoutStatus } from '../../types/database.types';
+import type {
+  PayoutStatus,
+  PlatformTreasuryEntryType,
+} from '../../types/database.types';
 import {
   ASSET_STATUS_LABEL,
   ASSET_STATUS_STYLE,
@@ -27,7 +34,7 @@ import {
   type AdminPublishedAsset,
 } from '../component/admin/useAdminDashboard';
 
-type AdminTab = 'assets' | 'payouts' | 'categories';
+type AdminTab = 'assets' | 'payouts' | 'categories' | 'treasury';
 type PayoutFilter = 'all' | PayoutStatus;
 
 interface ActionFeedback {
@@ -49,6 +56,41 @@ const PAYOUT_FILTER_OPTIONS: { id: PayoutFilter; label: string }[] = [
   { id: 'transferred', label: 'Ditransfer' },
   { id: 'rejected', label: 'Ditolak' },
 ];
+
+const TREASURY_ENTRY_LABEL: Record<PlatformTreasuryEntryType, string> = {
+  platform_fee: 'Potongan 10%',
+  withdrawal: 'Penarikan Kas',
+  adjustment: 'Penyesuaian',
+};
+
+const TREASURY_ENTRY_STYLE: Record<PlatformTreasuryEntryType, string> = {
+  platform_fee: 'bg-lime-400/15 text-lime-300',
+  withdrawal: 'bg-red-400/15 text-red-300',
+  adjustment: 'bg-sky-400/15 text-sky-300',
+};
+
+function parseDecimalAmount(raw: string): number {
+  const cleaned = raw.trim().replace(/\s+/g, '');
+  if (!cleaned) return Number.NaN;
+
+  let normalized = cleaned;
+  if (cleaned.includes(',') && cleaned.includes('.')) {
+    normalized = cleaned.replace(/\./g, '').replace(',', '.');
+  } else if (cleaned.includes(',')) {
+    normalized = cleaned.replace(',', '.');
+  } else if (/^\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+    normalized = cleaned.replace(/\./g, '');
+  }
+
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? Math.round(parsed * 100) / 100 : Number.NaN;
+}
+
+function formatSignedRupiah(amount: number): string {
+  const numeric = Number(amount);
+  const sign = numeric < 0 ? '-' : '+';
+  return `${sign}${formatRupiah(Math.abs(numeric))}`;
+}
 
 interface PendingAssetCardProps {
   asset: AdminPendingAsset;
@@ -343,6 +385,9 @@ export function AdminDashboardPage() {
   const [showRecentlyReviewed, setShowRecentlyReviewed] = useState(false);
   const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
   const [payoutNotes, setPayoutNotes] = useState<Record<string, string>>({});
+  const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [withdrawNote, setWithdrawNote] = useState('');
+  const [withdrawing, setWithdrawing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<ActionFeedback | null>(null);
   const [lightbox, setLightbox] = useState<LightboxState | null>(null);
@@ -355,6 +400,8 @@ export function AdminDashboardPage() {
   );
   const payoutRequests = useMemo(() => admin.data?.payoutRequests ?? [], [admin.data]);
   const categories = useMemo(() => admin.data?.categories ?? [], [admin.data]);
+  const treasuryEntries = admin.treasuryEntries;
+  const treasurySummary = admin.treasurySummary;
 
   const publishedByCategory = useMemo(() => {
     const map = new Map<number | 'uncategorized', AdminPublishedAsset[]>();
@@ -614,6 +661,47 @@ export function AdminDashboardPage() {
     }
   };
 
+  const handleWithdrawTreasury = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setFeedback(null);
+
+    const parsedAmount = parseDecimalAmount(withdrawAmount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setFeedback({
+        type: 'error',
+        text: 'Masukkan nominal penarikan kas yang valid.',
+      });
+      return;
+    }
+
+    if (parsedAmount > treasurySummary.currentBalance) {
+      setFeedback({
+        type: 'error',
+        text: `Nominal melebihi saldo kas tersedia (${formatRupiah(treasurySummary.currentBalance)}).`,
+      });
+      return;
+    }
+
+    setWithdrawing(true);
+    try {
+      await withdrawAdminTreasury(parsedAmount, withdrawNote.trim() || undefined);
+      setWithdrawAmount('');
+      setWithdrawNote('');
+      admin.refresh();
+      setFeedback({
+        type: 'success',
+        text: `Penarikan kas sebesar ${formatRupiah(parsedAmount)} berhasil dicatat.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: getErrorMessage(err, 'Gagal mencatat penarikan kas'),
+      });
+    } finally {
+      setWithdrawing(false);
+    }
+  };
+
   const handleOpenCategoryInStorefront = (categoryId: number | undefined) => {
     setSelectedCategoryId(categoryId);
     navigate('/#top-selling');
@@ -649,13 +737,19 @@ export function AdminDashboardPage() {
 
       <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
-          label="Antrean Aset"
-          value={formatNumber(pendingAssets.length)}
-          accent={pendingAssets.length > 0}
+          label="Saldo Kas Admin"
+          value={formatRupiah(treasurySummary.currentBalance)}
+          hint={`${formatNumber(treasurySummary.feeTransactionCount)} transaksi potongan 10%`}
+          accent
           loading={admin.loading && !admin.data}
         />
         <StatCard
-          label="Dipublikasikan"
+          label="Antrean Moderasi"
+          value={formatNumber(pendingAssets.length)}
+          loading={admin.loading && !admin.data}
+        />
+        <StatCard
+          label="Aset Aktif"
           value={formatNumber(publishedAssets.length)}
           loading={admin.loading && !admin.data}
         />
@@ -663,11 +757,6 @@ export function AdminDashboardPage() {
           label="Pencairan Pending"
           value={formatNumber(payoutCounts.pending)}
           hint={pendingPayoutTotal > 0 ? formatRupiah(pendingPayoutTotal) : undefined}
-          loading={admin.loading && !admin.data}
-        />
-        <StatCard
-          label="Kategori Aktif"
-          value={formatNumber(categories.length)}
           loading={admin.loading && !admin.data}
         />
       </div>
@@ -743,7 +832,18 @@ export function AdminDashboardPage() {
               : 'bg-white/5 text-neutral-300 hover:bg-white/10 hover:text-white'
           }`}
         >
-          Kategori &amp; Katalog Live ({categories.length})
+          Kategori &amp; Katalog ({categories.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('treasury')}
+          className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
+            activeTab === 'treasury'
+              ? 'bg-amber-400 text-neutral-950'
+              : 'bg-white/5 text-neutral-300 hover:bg-white/10 hover:text-white'
+          }`}
+        >
+          Kas Admin
         </button>
       </div>
 
@@ -921,7 +1021,7 @@ export function AdminDashboardPage() {
           ) : categories.length === 0 ? (
             <EmptyState
               title="Belum Ada Kategori"
-              description="Data kategori belum tersedia di database."
+              description="Belum ada kategori yang tersedia saat ini."
             />
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -1037,6 +1137,208 @@ export function AdminDashboardPage() {
               )}
             </div>
           )}
+        </div>
+      )}
+
+      {activeTab === 'treasury' && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <StatCard
+              label="Saldo Kas Tersedia"
+              value={formatRupiah(treasurySummary.currentBalance)}
+              hint={`Volume transaksi lunas ${formatRupiah(treasurySummary.totalGrossVolume)}`}
+              accent
+              loading={admin.loading && !admin.data}
+            />
+            <StatCard
+              label="Total Pemasukan Potongan (10%)"
+              value={formatRupiah(treasurySummary.totalFeeIncome)}
+              hint={`${formatNumber(treasurySummary.feeTransactionCount)} transaksi`}
+              loading={admin.loading && !admin.data}
+            />
+            <StatCard
+              label="Total Penarikan Kas"
+              value={formatRupiah(treasurySummary.totalWithdrawn)}
+              loading={admin.loading && !admin.data}
+            />
+          </div>
+
+          <GlassCard className="rounded-3xl p-4 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-white">Catat Penarikan Kas</h3>
+              {treasurySummary.currentBalance > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setWithdrawAmount(String(treasurySummary.currentBalance))}
+                  className="text-xs font-medium text-amber-300 transition hover:text-amber-200 hover:underline"
+                >
+                  Tarik Semua ({formatRupiah(treasurySummary.currentBalance)})
+                </button>
+              )}
+            </div>
+
+            <form
+              onSubmit={(event) => void handleWithdrawTreasury(event)}
+              className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-12"
+            >
+              <div className="md:col-span-4">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={withdrawAmount}
+                  onChange={(e) =>
+                    setWithdrawAmount(e.target.value.replace(/[^\d.,\s]/g, ''))
+                  }
+                  placeholder="Nominal penarikan (Rp)"
+                  aria-label="Nominal penarikan kas"
+                  disabled={withdrawing || treasurySummary.currentBalance <= 0}
+                  className="w-full rounded-xl border border-white/12 bg-[#101612] px-3.5 py-2.5 text-xs text-white placeholder-neutral-500 outline-none transition focus:border-amber-400 disabled:opacity-50"
+                />
+              </div>
+              <div className="md:col-span-5">
+                <input
+                  type="text"
+                  value={withdrawNote}
+                  onChange={(e) => setWithdrawNote(e.target.value)}
+                  placeholder="Catatan penarikan (opsional)..."
+                  aria-label="Catatan penarikan kas"
+                  disabled={withdrawing || treasurySummary.currentBalance <= 0}
+                  className="w-full rounded-xl border border-white/12 bg-[#101612] px-3.5 py-2.5 text-xs text-white placeholder-neutral-500 outline-none transition focus:border-amber-400 disabled:opacity-50"
+                />
+              </div>
+              <div className="md:col-span-3">
+                <button
+                  type="submit"
+                  disabled={withdrawing || treasurySummary.currentBalance <= 0}
+                  className="w-full rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-bold text-neutral-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {withdrawing ? 'Mencatat...' : 'Catat Penarikan'}
+                </button>
+              </div>
+            </form>
+          </GlassCard>
+
+          <GlassCard className="rounded-3xl p-4 sm:p-6">
+            <h3 className="text-sm font-bold text-white">
+              Riwayat Kas Admin ({formatNumber(treasuryEntries.length)})
+            </h3>
+
+            {admin.loading && !admin.data ? (
+              <div className="mt-4 h-40 animate-pulse rounded-2xl bg-white/5" />
+            ) : treasuryEntries.length === 0 ? (
+              <div className="mt-4">
+                <EmptyState
+                  className="max-w-none border-dashed bg-black/20 p-6 shadow-none"
+                  title="Belum Ada Mutasi Kas"
+                  description="Potongan layanan 10% dari setiap transaksi lunas akan tercatat otomatis di sini."
+                />
+              </div>
+            ) : (
+              <>
+                <div className="mt-4 space-y-3 md:hidden">
+                  {treasuryEntries.map((entry) => {
+                    const amountValue = Number(entry.amount);
+                    const grossValue = Number(entry.gross_sale_amount);
+                    const isPositive = amountValue >= 0;
+                    const orderCode = entry.orders?.order_code;
+                    return (
+                      <div
+                        key={entry.id}
+                        className="rounded-2xl border border-white/10 bg-black/25 p-3.5 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${TREASURY_ENTRY_STYLE[entry.entry_type]}`}
+                          >
+                            {TREASURY_ENTRY_LABEL[entry.entry_type]}
+                          </span>
+                          <span className="text-[11px] text-neutral-500">
+                            {formatDateTime(entry.created_at)}
+                          </span>
+                        </div>
+                        <p className="mt-2 break-words text-neutral-200">
+                          {entry.description || TREASURY_ENTRY_LABEL[entry.entry_type]}
+                        </p>
+                        {orderCode && (
+                          <p className="mt-1 font-mono text-[11px] text-neutral-400">
+                            {orderCode}
+                          </p>
+                        )}
+                        <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/10 pt-2.5">
+                          <span className="text-[11px] text-neutral-400">
+                            Transaksi: {grossValue > 0 ? formatRupiah(grossValue) : '—'}
+                          </span>
+                          <span
+                            className={`font-bold ${
+                              isPositive ? 'text-lime-300' : 'text-red-300'
+                            }`}
+                          >
+                            {formatSignedRupiah(amountValue)}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-4 hidden overflow-x-auto md:block">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-white/10 text-[11px] font-semibold text-neutral-400">
+                        <th className="py-3 pr-4">Tanggal</th>
+                        <th className="py-3 pr-4">Jenis</th>
+                        <th className="py-3 pr-4">Keterangan</th>
+                        <th className="py-3 pr-4 text-right">Nilai Transaksi</th>
+                        <th className="py-3 text-right">Jumlah Kas</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.06]">
+                      {treasuryEntries.map((entry) => {
+                        const amountValue = Number(entry.amount);
+                        const grossValue = Number(entry.gross_sale_amount);
+                        const isPositive = amountValue >= 0;
+                        const orderCode = entry.orders?.order_code;
+                        return (
+                          <tr key={entry.id} className="hover:bg-white/[0.02]">
+                            <td className="whitespace-nowrap py-3 pr-4 text-neutral-400">
+                              {formatDateTime(entry.created_at)}
+                            </td>
+                            <td className="whitespace-nowrap py-3 pr-4">
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${TREASURY_ENTRY_STYLE[entry.entry_type]}`}
+                              >
+                                {TREASURY_ENTRY_LABEL[entry.entry_type]}
+                              </span>
+                            </td>
+                            <td className="max-w-sm py-3 pr-4 text-neutral-200">
+                              <p className="break-words">
+                                {entry.description || TREASURY_ENTRY_LABEL[entry.entry_type]}
+                              </p>
+                              {orderCode && (
+                                <p className="mt-0.5 font-mono text-[11px] text-neutral-500">
+                                  {orderCode}
+                                </p>
+                              )}
+                            </td>
+                            <td className="whitespace-nowrap py-3 pr-4 text-right text-neutral-300">
+                              {grossValue > 0 ? formatRupiah(grossValue) : '—'}
+                            </td>
+                            <td
+                              className={`whitespace-nowrap py-3 text-right font-semibold ${
+                                isPositive ? 'text-lime-300' : 'text-red-300'
+                              }`}
+                            >
+                              {formatSignedRupiah(amountValue)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </GlassCard>
         </div>
       )}
 

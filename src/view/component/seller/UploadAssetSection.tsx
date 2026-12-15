@@ -159,7 +159,7 @@ export function UploadAssetSection({
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: getErrorMessage(err, 'Gagal mengunggah aset 3D ke Supabase.'),
+        text: getErrorMessage(err, 'Gagal mengunggah aset 3D. Silakan coba lagi.'),
       });
     } finally {
       setSubmitting(false);
@@ -214,9 +214,7 @@ export function UploadAssetSection({
               className={selectClass}
             >
               <option value="">
-                {categories.length === 0
-                  ? 'Kategori belum tersedia di basis data'
-                  : 'Pilih kategori aset 3D'}
+                {categories.length === 0 ? 'Belum ada kategori' : 'Pilih kategori'}
               </option>
               {categories.map((cat) => (
                 <option key={cat.id} value={cat.id}>
@@ -224,11 +222,6 @@ export function UploadAssetSection({
                 </option>
               ))}
             </select>
-            {categories.length === 0 && (
-              <p className="mt-1 text-[11px] text-amber-300/90">
-                Tabel categories masih kosong — jalankan skrip SQL setup di Supabase SQL Editor untuk mengisi 16 kategori 3D.
-              </p>
-            )}
           </div>
 
           <div>
@@ -391,7 +384,7 @@ export function UploadAssetSection({
             Berkas Sumber Blender <span className="text-lime-400">*</span>
           </h3>
           <p className="mt-1 text-xs text-neutral-400">
-            Disimpan privat di bucket <code className="text-lime-300">asset-files</code> dan hanya bisa diunduh pembeli berstatus lunas.
+            Berkas tersimpan aman dan hanya dapat diunduh pembeli yang telah melunasi pesanan.
           </p>
 
           <label className="mt-4 flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-white/25 bg-black/25 p-5 text-center transition hover:border-lime-400/50">

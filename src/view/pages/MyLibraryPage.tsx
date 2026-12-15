@@ -191,7 +191,7 @@ export function MyLibraryPage() {
         <StatCard
           label="Total Unduhan"
           value={`${formatNumber(totalDownloads)}x`}
-          hint="Signed URL 60 detik"
+          hint="Tautan unduhan aman sekali pakai"
           loading={library.loading && library.orders.length === 0}
         />
         <StatCard
@@ -213,12 +213,6 @@ export function MyLibraryPage() {
       {library.error && (
         <div className="mb-5 rounded-2xl border border-red-400/35 bg-red-500/10 p-4 text-xs text-red-200">
           {library.error}
-        </div>
-      )}
-
-      {library.reviewsWarning && (
-        <div className="mb-5 rounded-2xl border border-amber-400/35 bg-amber-400/10 p-4 text-xs text-amber-200">
-          {library.reviewsWarning}
         </div>
       )}
 
@@ -429,7 +423,16 @@ export function MyLibraryPage() {
 
                       <button
                         type="button"
-                        onClick={() => setActiveReviewEntry(entry)}
+                        onClick={() => {
+                          if (library.reviewsWarning) {
+                            setActionMessage({
+                              type: 'error',
+                              text: library.reviewsWarning,
+                            });
+                            return;
+                          }
+                          setActiveReviewEntry(entry);
+                        }}
                         className="rounded-xl border border-white/20 px-4 py-2.5 text-xs font-semibold text-white transition hover:border-lime-400/50 hover:text-lime-200"
                       >
                         {review ? 'Edit Ulasan' : 'Tulis Ulasan'}

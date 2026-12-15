@@ -83,7 +83,7 @@ export function LedgerSection({ ledgers, assets, loading }: LedgerSectionProps) 
         <StatCard
           label="Biaya Platform (10%)"
           value={formatRupiah(totalPlatformFee)}
-          hint="Dipotong otomatis oleh trigger SQL"
+          hint="Potongan layanan platform 10%"
           loading={loading && ledgers.length === 0}
         />
         <StatCard
@@ -100,7 +100,7 @@ export function LedgerSection({ ledgers, assets, loading }: LedgerSectionProps) 
           <div>
             <h2 className="text-xl font-bold text-white">Buku Besar Transaksi</h2>
             <p className="mt-0.5 text-xs text-neutral-400">
-              Catatan mutasi saldo otomatis dari tabel <code className="text-lime-300">seller_ledgers</code>.
+              Riwayat pemasukan penjualan dan pencairan dana Anda.
             </p>
           </div>
           {filtered.length > 0 && (
@@ -141,7 +141,7 @@ export function LedgerSection({ ledgers, assets, loading }: LedgerSectionProps) 
             <EmptyState
               className="max-w-none border-dashed bg-black/20 p-6 shadow-none"
               title="Belum Ada Catatan Buku Besar"
-              description="Mutasi penjualan dan pencairan dana akan otomatis muncul di sini saat transaksi lunas diproses oleh database."
+              description="Mutasi penjualan dan pencairan dana akan otomatis muncul di sini saat pesanan pembeli selesai dibayar."
             />
           </div>
         ) : (

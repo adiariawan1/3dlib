@@ -176,7 +176,7 @@ function extractThumbnailPath(publicUrl: string): string | null {
 
 async function uploadPublicImage(path: string, file: File, label: string): Promise<string> {
   const { error } = await supabase.storage.from(THUMBNAIL_BUCKET).upload(path, file);
-  if (error) throw new Error(`${label} (bucket "${THUMBNAIL_BUCKET}"): ${error.message}`);
+  if (error) throw new Error(`${label}. Silakan coba lagi.`);
   const { data } = supabase.storage.from(THUMBNAIL_BUCKET).getPublicUrl(path);
   return data.publicUrl;
 }
@@ -196,7 +196,7 @@ export async function uploadPreviewImages(sellerId: string, files: File[]): Prom
       uploadPublicImage(
         `${verifiedSellerId}/previews/${timestamp}-${index}-${sanitizeFileName(file.name)}`,
         file,
-        `Gagal unggah gambar pratinjau #${index + 1}`
+        `Gagal mengunggah gambar pratinjau #${index + 1}`
       )
     )
   );
@@ -223,7 +223,7 @@ export async function fetchCategories(): Promise<CategoryRow[]> {
     .select('*')
     .order('name', { ascending: true });
 
-  if (error) throw error;
+  if (error) throw new Error('Gagal memuat daftar kategori.');
   return data;
 }
 
@@ -249,14 +249,14 @@ export async function fetchApprovedAssets(filter?: AssetFilter) {
   }
 
   const { data, error } = await query;
-  if (error) throw error;
+  if (error) throw new Error('Gagal memuat katalog aset 3D.');
   return data;
 }
 
 export async function fetchAssetBySlug(slug: string) {
   const cleanSlug = slug.trim();
   if (!cleanSlug) {
-    throw new Error('Slug aset tidak valid.');
+    throw new Error('Alamat aset tidak valid.');
   }
 
   const { data, error } = await supabase
@@ -269,7 +269,7 @@ export async function fetchAssetBySlug(slug: string) {
     .eq('slug', cleanSlug)
     .single();
 
-  if (error) throw error;
+  if (error) throw new Error('Aset 3D tidak ditemukan.');
   return data;
 }
 
@@ -280,7 +280,7 @@ export async function fetchSellerAssets(sellerId: string): Promise<AssetRow[]> {
     .eq('seller_id', sellerId)
     .order('created_at', { ascending: false });
 
-  if (error) throw error;
+  if (error) throw new Error('Gagal memuat daftar aset studio Anda.');
   return data;
 }
 
@@ -312,7 +312,7 @@ export async function createSellerAsset(input: CreateAssetInput): Promise<AssetR
   const thumbnailUrl = await uploadPublicImage(
     `${verifiedSellerId}/${timestamp}-${sanitizeFileName(input.thumbnailFile.name)}`,
     input.thumbnailFile,
-    'Gagal unggah thumbnail utama'
+    'Gagal mengunggah thumbnail utama'
   );
 
   const previewUrls = input.previewFiles?.length
@@ -326,7 +326,7 @@ export async function createSellerAsset(input: CreateAssetInput): Promise<AssetR
 
   if (assetError) {
     await removePublicImages([thumbnailUrl, ...previewUrls], verifiedSellerId);
-    throw new Error(`Gagal unggah berkas 3D (bucket "${ASSET_FILE_BUCKET}"): ${assetError.message}`);
+    throw new Error('Gagal mengunggah berkas 3D. Silakan coba lagi.');
   }
 
   const { data: newAsset, error: dbError } = await supabase
@@ -358,7 +358,7 @@ export async function createSellerAsset(input: CreateAssetInput): Promise<AssetR
   if (dbError) {
     await supabase.storage.from(ASSET_FILE_BUCKET).remove([assetPath]);
     await removePublicImages([thumbnailUrl, ...previewUrls], verifiedSellerId);
-    throw new Error(`Gagal simpan data aset (tabel "assets"): ${dbError.message}`);
+    throw new Error('Gagal menyimpan data aset. Pastikan akun Anda memiliki izin kreator.');
   }
   return newAsset;
 }
@@ -433,7 +433,9 @@ export async function updateSellerAsset(
     .select()
     .single();
 
-  if (error) throw error;
+  if (error) {
+    throw new Error('Gagal memperbarui data aset. Silakan coba lagi.');
+  }
   return data;
 }
 
@@ -457,7 +459,9 @@ export async function deleteSellerAsset(
     .select('id, file_path')
     .maybeSingle();
 
-  if (error) throw error;
+  if (error) {
+    throw new Error('Gagal menghapus aset. Aset yang sudah memiliki transaksi tidak dapat dihapus.');
+  }
   if (!deletedAsset) {
     throw new Error('Aset tidak ditemukan atau Anda tidak memiliki izin untuk menghapusnya.');
   }

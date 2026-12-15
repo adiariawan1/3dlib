@@ -46,7 +46,7 @@ export async function fetchAssetReviews(assetId: string) {
     .eq('asset_id', assetId)
     .order('created_at', { ascending: false });
 
-  if (error) throw error;
+  if (error) throw new Error('Gagal memuat ulasan aset.');
   return data;
 }
 
@@ -59,7 +59,7 @@ export async function fetchAssetRatingSummary(
     .eq('asset_id', assetId)
     .maybeSingle();
 
-  if (error) throw error;
+  if (error) throw new Error('Gagal memuat ringkasan penilaian.');
   return data;
 }
 
@@ -72,7 +72,7 @@ export async function fetchRatingSummaries(
     .select('*')
     .in('asset_id', assetIds);
 
-  if (error) throw error;
+  if (error) throw new Error('Gagal memuat ringkasan penilaian.');
   return data;
 }
 
@@ -90,7 +90,7 @@ export async function fetchReviewsForAssets(assetIds: string[], limit = 10) {
     .order('created_at', { ascending: false })
     .limit(safeLimit);
 
-  if (error) throw error;
+  if (error) throw new Error('Gagal memuat ulasan terbaru.');
   return data;
 }
 
@@ -100,7 +100,7 @@ export async function fetchBuyerReviews(buyerId: string): Promise<AssetReviewRow
     .select('*')
     .eq('buyer_id', buyerId);
 
-  if (error) throw error;
+  if (error) throw new Error('Layanan ulasan sedang tidak tersedia.');
   return data;
 }
 
@@ -141,7 +141,9 @@ export async function saveAssetReview(input: SaveReviewInput): Promise<AssetRevi
       .select()
       .single();
 
-    if (error) throw error;
+    if (error) {
+      throw new Error('Gagal memperbarui ulasan. Silakan coba lagi.');
+    }
     return data;
   }
 
@@ -156,7 +158,9 @@ export async function saveAssetReview(input: SaveReviewInput): Promise<AssetRevi
     .select()
     .single();
 
-  if (error) throw error;
+  if (error) {
+    throw new Error('Gagal mengirim ulasan. Pastikan Anda telah menyelesaikan pembelian aset ini.');
+  }
   return data;
 }
 
@@ -164,7 +168,7 @@ export async function deleteAssetReview(reviewId: string, buyerId: string): Prom
   const verifiedBuyerId = await requireAuthenticatedUserId(buyerId);
   const cleanReviewId = reviewId.trim();
   if (!cleanReviewId) {
-    throw new Error('ID ulasan tidak valid.');
+    throw new Error('Ulasan tidak valid.');
   }
 
   const { error } = await supabase
@@ -173,5 +177,7 @@ export async function deleteAssetReview(reviewId: string, buyerId: string): Prom
     .eq('id', cleanReviewId)
     .eq('buyer_id', verifiedBuyerId);
 
-  if (error) throw error;
+  if (error) {
+    throw new Error('Gagal menghapus ulasan. Silakan coba lagi.');
+  }
 }

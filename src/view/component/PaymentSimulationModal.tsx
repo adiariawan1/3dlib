@@ -53,7 +53,7 @@ function PaymentSimulationBody({
           <div>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-lime-400/30 bg-lime-400/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-lime-300">
               <span className="h-1.5 w-1.5 rounded-full bg-lime-400" />
-              Payment Gateway Simulasi
+              Simulasi Pembayaran
             </span>
             <h3 className="mt-2 text-lg font-bold text-white">
               {paidOrder ? 'Pembayaran Lunas' : 'Selesaikan Pembayaran'}
@@ -81,7 +81,8 @@ function PaymentSimulationBody({
                 Transaksi {paidOrder.order_code} Terkonfirmasi
               </p>
               <p className="mt-1 text-xs leading-relaxed text-neutral-400">
-                Status pesanan berubah menjadi <strong className="text-lime-300">PAID</strong>, saldo bersih penjual tercatat otomatis di buku besar, dan berkas <code className="text-lime-300">.blend</code> kini siap diunduh.
+                Pembayaran telah diterima dan berkas{' '}
+                <code className="text-lime-300">.blend</code> kini siap diunduh melalui Pustaka Saya.
               </p>
             </div>
             <div className="rounded-2xl border border-white/10 bg-black/30 p-4 text-left text-xs">
@@ -132,7 +133,7 @@ function PaymentSimulationBody({
                 </p>
               </div>
               <span className="rounded-xl border border-amber-400/30 bg-amber-400/10 px-2.5 py-1 text-[11px] font-semibold text-amber-300">
-                MENUNGGU BAYAR
+                Menunggu Bayar
               </span>
             </div>
 
@@ -178,7 +179,7 @@ function PaymentSimulationBody({
                   <div>
                     <p className="font-semibold text-white">QRIS Simulasi 3DLib.</p>
                     <p className="mt-1 text-[11px] leading-relaxed text-neutral-400">
-                      Mode sandbox — klik tombol konfirmasi di bawah untuk mensimulasikan pembayaran lunas secara instan tanpa biaya nyata.
+                      Mode simulasi — klik konfirmasi di bawah untuk menyelesaikan pembayaran secara instan tanpa biaya nyata.
                     </p>
                   </div>
                 </div>
@@ -189,7 +190,7 @@ function PaymentSimulationBody({
                     {buildSimulatedCode(method.prefix, order.orderCode)}
                   </p>
                   <p className="mt-1 text-[11px] text-neutral-400">
-                    Mode sandbox — klik tombol di bawah untuk mensimulasikan transfer berhasil.
+                    Mode simulasi — klik tombol di bawah untuk menyelesaikan transfer.
                   </p>
                 </div>
               )}

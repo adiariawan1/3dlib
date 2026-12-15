@@ -163,7 +163,7 @@ export function Navbar({
 
                   {categories.length === 0 ? (
                     <div className="px-4 py-6 text-center text-xs text-neutral-400">
-                      Kategori belum tersedia.
+                      Belum ada kategori tersedia.
                     </div>
                   ) : (
                     <div className="grid max-h-[60vh] grid-cols-2 gap-1.5 overflow-y-auto p-3">

@@ -88,7 +88,9 @@ export async function createOrder(
     .in('id', uniqueAssetIds)
     .eq('status', 'published');
 
-  if (assetsError) throw assetsError;
+  if (assetsError) {
+    throw new Error('Gagal memeriksa ketersediaan aset di keranjang.');
+  }
 
   const assetById = new Map((liveAssets ?? []).map((asset) => [asset.id, asset]));
   if (assetById.size !== uniqueAssetIds.length) {
@@ -149,7 +151,7 @@ export async function createOrder(
     .single();
 
   if (orderError) {
-    throw new Error(`Gagal membuat pesanan (tabel "orders"): ${orderError.message}`);
+    throw new Error('Gagal memproses pesanan. Silakan coba lagi.');
   }
 
   const orderItemsPayload = verifiedItems.map((item) => ({
@@ -169,7 +171,7 @@ export async function createOrder(
       .eq('id', order.id)
       .eq('buyer_id', verifiedBuyerId)
       .eq('status', 'pending');
-    throw new Error(`Gagal menyimpan item pesanan (tabel "order_items"): ${itemsError.message}`);
+    throw new Error('Gagal memproses item pesanan. Pastikan semua aset masih tersedia.');
   }
 
   return order;
@@ -181,7 +183,7 @@ export async function simulateOrderPayment(
 ): Promise<OrderRow> {
   const cleanOrderId = orderId.trim();
   if (!cleanOrderId) {
-    throw new Error('ID pesanan tidak valid.');
+    throw new Error('Pesanan tidak valid.');
   }
 
   const cleanPaymentMethod =
@@ -193,12 +195,13 @@ export async function simulateOrderPayment(
   });
 
   if (error) {
-    if (error.message.includes('simulate_order_payment')) {
-      throw new Error(
-        'Fungsi RPC simulate_order_payment belum tersedia di Supabase. Jalankan skrip SQL setup di Supabase SQL Editor terlebih dahulu.'
-      );
+    if (
+      error.code === 'PGRST202' ||
+      error.message.toLowerCase().includes('simulate_order_payment')
+    ) {
+      throw new Error('Layanan pembayaran simulasi sedang tidak tersedia.');
     }
-    throw error;
+    throw new Error('Gagal memproses pembayaran. Silakan coba lagi.');
   }
 
   return data;
@@ -222,7 +225,7 @@ export async function fetchBuyerOrders(buyerId: string) {
     .eq('buyer_id', buyerId)
     .order('created_at', { ascending: false });
 
-  if (error) throw error;
+  if (error) throw new Error('Gagal memuat riwayat pesanan Anda.');
   return data;
 }
 
@@ -233,7 +236,7 @@ export async function getAssetDownloadUrl(filePath: string): Promise<string> {
     .createSignedUrl(safePath, 60);
 
   if (error || !data) {
-    throw error ?? new Error('Gagal membuat tautan unduhan sementara');
+    throw new Error('Gagal menyiapkan tautan unduhan. Pastikan pesanan Anda sudah lunas.');
   }
 
   return data.signedUrl;
@@ -245,7 +248,7 @@ export async function downloadPurchasedAsset(
 ): Promise<string> {
   const cleanOrderItemId = orderItemId.trim();
   if (!cleanOrderItemId) {
-    throw new Error('ID item pesanan tidak valid.');
+    throw new Error('Item pesanan tidak valid.');
   }
 
   const signedUrl = await getAssetDownloadUrl(filePath);
@@ -254,7 +257,7 @@ export async function downloadPurchasedAsset(
     p_order_item_id: cleanOrderItemId,
   });
 
-  if (error) throw error;
+  if (error) throw new Error('Gagal memproses unduhan aset.');
   return signedUrl;
 }
 
@@ -265,7 +268,7 @@ export async function fetchSellerLedgers(sellerId: string): Promise<SellerLedger
     .eq('seller_id', sellerId)
     .order('created_at', { ascending: false });
 
-  if (error) throw error;
+  if (error) throw new Error('Gagal memuat riwayat pendapatan.');
   return data;
 }
 
@@ -278,7 +281,7 @@ export async function fetchSellerPayoutRequests(
     .eq('seller_id', sellerId)
     .order('created_at', { ascending: false });
 
-  if (error) throw error;
+  if (error) throw new Error('Gagal memuat riwayat pencairan dana.');
   return data;
 }
 
@@ -292,7 +295,7 @@ export async function fetchSellerLedgerDetails(sellerId: string) {
     .eq('seller_id', sellerId)
     .order('created_at', { ascending: false });
 
-  if (error) throw error;
+  if (error) throw new Error('Gagal memuat detail buku besar.');
   return data;
 }
 
@@ -342,7 +345,7 @@ export async function requestSellerPayout(
     .single();
 
   if (error) {
-    throw new Error(`Gagal mengajukan pencairan dana (tabel "payout_requests"): ${error.message}`);
+    throw new Error('Gagal mengajukan pencairan dana. Silakan coba lagi.');
   }
   return data;
 }

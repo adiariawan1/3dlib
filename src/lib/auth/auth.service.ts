@@ -119,7 +119,7 @@ export async function loginWithOAuth(
   const enabledProviders = await fetchEnabledOAuthProviders();
   if (!enabledProviders.includes(provider)) {
     clearStoredOAuthIntent();
-    throw new Error('Unsupported provider: provider is not enabled');
+    throw new Error('Login dengan penyedia ini belum diaktifkan.');
   }
 
   if (intent?.role === 'seller') {
@@ -203,11 +203,9 @@ export async function activateSellerStudio(storeName: string): Promise<ProfileRo
       error.code === 'PGRST202' ||
       error.message.toLowerCase().includes('activate_seller_studio')
     ) {
-      throw new Error(
-        'Fungsi RPC activate_seller_studio belum tersedia di Supabase. Jalankan migrasi SQL 20261214113000_oauth_auth_and_seller_upgrade.sql terlebih dahulu.'
-      );
+      throw new Error('Layanan aktivasi Studio Kreator sedang tidak tersedia saat ini.');
     }
-    throw error;
+    throw new Error('Gagal mengaktifkan Studio Kreator. Silakan coba lagi.');
   }
 
   return data;
@@ -241,21 +239,20 @@ export function formatAuthError(err: unknown): FormattedAuthError {
   if (isRateLimited) {
     return {
       message:
-        'Batas pengiriman email Supabase sedang penuh (email rate limit). Gunakan login Google atau GitHub di atas untuk masuk instan tanpa batas email, atau tunggu beberapa saat sebelum mencoba lagi.',
+        'Terlalu banyak permintaan email dalam waktu singkat. Silakan tunggu beberapa saat sebelum mencoba lagi.',
       isRateLimited: true,
       providerDisabled: false,
     };
   }
 
   const providerDisabled =
-    /provider is not enabled|unsupported provider|oauth.*disabled|provider.*disabled/i.test(
+    /provider is not enabled|unsupported provider|oauth.*disabled|provider.*disabled|penyedia ini belum diaktifkan/i.test(
       rawMessage
     ) || lowerCode === 'provider_disabled';
 
   if (providerDisabled) {
     return {
-      message:
-        'Penyedia login sosial (Google/GitHub) belum diaktifkan di proyek Supabase ini. Aktifkan terlebih dahulu melalui Supabase Dashboard → Authentication → Providers.',
+      message: 'Login dengan penyedia ini belum diaktifkan.',
       isRateLimited: false,
       providerDisabled: true,
     };
@@ -267,7 +264,7 @@ export function formatAuthError(err: unknown): FormattedAuthError {
   ) {
     return {
       message:
-        'Alamat email Anda belum dikonfirmasi. Periksa kotak masuk/spam Anda, atau masuk langsung menggunakan Google atau GitHub.',
+        'Alamat email Anda belum dikonfirmasi. Periksa kotak masuk atau folder spam Anda.',
       isRateLimited: false,
       providerDisabled: false,
     };
@@ -279,8 +276,7 @@ export function formatAuthError(err: unknown): FormattedAuthError {
     lowerMessage.includes('invalid email or password')
   ) {
     return {
-      message:
-        'Email atau kata sandi salah. Periksa kembali kredensial Anda atau masuk menggunakan Google atau GitHub.',
+      message: 'Email atau kata sandi tidak sesuai. Silakan periksa kembali.',
       isRateLimited: false,
       providerDisabled: false,
     };
@@ -291,8 +287,7 @@ export function formatAuthError(err: unknown): FormattedAuthError {
     lowerMessage.includes('already been registered')
   ) {
     return {
-      message:
-        'Email ini sudah terdaftar. Silakan masuk dengan akun Anda atau gunakan tombol Google/GitHub.',
+      message: 'Email ini sudah terdaftar. Silakan masuk dengan akun Anda.',
       isRateLimited: false,
       providerDisabled: false,
     };
@@ -437,6 +432,8 @@ export async function updateCurrentProfile(
     .select()
     .single();
 
-  if (error) throw error;
+  if (error) {
+    throw new Error('Gagal memperbarui profil. Silakan coba lagi.');
+  }
   return data;
 }

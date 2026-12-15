@@ -34,12 +34,12 @@ export const ROLE_UI_META: Record<ActiveRoleKey, RoleUiMeta> = {
     summary:
       'Anda menelusuri katalog sebagai Pengunjung. Keranjang belanja tersimpan lokal di peramban — masuk atau daftar sebagai Pembeli untuk checkout & unduh .blend, atau sebagai Kreator untuk menjual model 3D Anda.',
     capabilities: [
-      'Telusuri seluruh aset 3D berstatus published di semua kategori',
+      'Telusuri seluruh aset 3D terkurasi di semua kategori',
       'Simpan aset pilihan ke keranjang lokal sebelum masuk akun',
       'Daftar gratis sebagai Pembeli atau Kreator Studio',
     ],
     boundaryNote:
-      'Checkout simulasi, tautan unduhan Signed URL, dan Studio Kreator memerlukan akun terdaftar.',
+      'Pembayaran, tautan unduhan aman, dan Studio Kreator memerlukan akun terdaftar.',
     badgeClass: 'border border-slate-400/35 bg-slate-400/12 text-slate-200',
     dotClass: 'bg-slate-300',
     surfaceClass: 'border-slate-400/20 bg-[#101612]/95',
@@ -52,12 +52,12 @@ export const ROLE_UI_META: Record<ActiveRoleKey, RoleUiMeta> = {
     role: 'buyer',
     label: 'Pembeli',
     shortLabel: 'Pembeli',
-    tagline: 'Checkout simulasi, unduhan .blend 60 detik & ulasan terverifikasi',
+    tagline: 'Checkout cepat, unduhan .blend aman & ulasan terverifikasi',
     summary:
-      'Mode Pembeli aktif. Selesaikan pembayaran simulasi dari keranjang untuk membuka unduhan berkas .blend aman via Signed URL (60 detik) dan kirim ulasan terverifikasi dari Pustaka Saya.',
+      'Mode Pembeli aktif. Selesaikan pembayaran dari keranjang untuk membuka tautan unduhan berkas .blend aman sekali pakai dan kirim ulasan terverifikasi dari Pustaka Saya.',
     capabilities: [
-      'Checkout simulasi instan (QRIS, Virtual Account, E-Wallet)',
-      'Unduh berkas .blend privat dengan Signed URL berdurasi 60 detik',
+      'Checkout instan (QRIS, Virtual Account, E-Wallet)',
+      'Unduh berkas .blend privat melalui tautan unduhan aman sekali pakai',
       'Tulis & perbarui ulasan pembeli terverifikasi setelah pesanan lunas',
     ],
     boundaryNote:
@@ -74,13 +74,13 @@ export const ROLE_UI_META: Record<ActiveRoleKey, RoleUiMeta> = {
     role: 'seller',
     label: 'Kreator Studio',
     shortLabel: 'Kreator',
-    tagline: 'Unggah .blend + galeri multi-sudut, kurasi live, buku besar & payout',
+    tagline: 'Unggah .blend + galeri multi-sudut, kurasi live, buku besar & pencairan',
     summary:
-      'Mode Kreator Studio aktif. Unggah berkas .blend beserta galeri pratinjau multi-sudut — aset baru masuk status pending_review dan langsung tampil real-time di kategori katalog setelah dipublikasikan Admin (biaya platform 10%).',
+      'Mode Kreator Studio aktif. Unggah berkas .blend beserta galeri pratinjau multi-sudut — aset baru masuk antrean tinjauan dan langsung tampil di katalog setelah disetujui Admin (biaya layanan 10%).',
     capabilities: [
       'Unggah berkas .blend & hingga 8 pratinjau multi-sudut dari Studio',
-      'Alur kurasi transparan (pending_review -> published) tersinkron real-time',
-      'Buku besar otomatis (potongan platform 10%, bersih 90%) & pengajuan payout',
+      'Alur kurasi transparan dari tinjauan hingga tayang secara langsung',
+      'Buku besar otomatis (potongan layanan 10%, bersih 90%) & pengajuan pencairan',
     ],
     boundaryNote:
       'Aset baru membutuhkan persetujuan Moderator Admin sebelum tampil ke publik; kreator tidak dapat membeli aset dari studionya sendiri.',
@@ -96,11 +96,11 @@ export const ROLE_UI_META: Record<ActiveRoleKey, RoleUiMeta> = {
     role: 'admin',
     label: 'Moderator Admin',
     shortLabel: 'Admin',
-    tagline: 'Moderasi antrean real-time, publikasi kategori & proses payout kreator',
+    tagline: 'Moderasi antrean, publikasi kategori & proses pencairan kreator',
     summary:
-      'Mode Moderator Admin aktif. Tinjau antrean aset pending_review untuk memublikasikannya secara real-time ke kategori katalog pembeli serta verifikasi dan lunasi pengajuan pencairan dana kreator.',
+      'Mode Moderator Admin aktif. Tinjau antrean aset untuk memublikasikannya langsung ke katalog pembeli serta verifikasi dan proses pengajuan pencairan dana kreator.',
     capabilities: [
-      'Antrean moderasi real-time untuk menyetujui (published) atau menolak aset',
+      'Antrean moderasi langsung untuk menyetujui atau menolak aset',
       'Publikasi aset langsung masuk ke kategori katalog pembeli tanpa muat ulang',
       'Kelola persetujuan & pelunasan pengajuan pencairan dana kreator',
     ],

@@ -115,7 +115,7 @@ export function PayoutSection({
         <GlassCard className="rounded-[28px] p-6 xl:col-span-5">
           <h2 className="text-lg font-bold text-white">Ajukan Tarik Saldo</h2>
           <p className="mt-1 text-xs text-neutral-400">
-            Minimal penarikan {formatRupiah(MIN_PAYOUT_AMOUNT)}. Saldo akan otomatis dikurangi di buku besar ketika admin menandai transfer lunas.
+            Minimal penarikan {formatRupiah(MIN_PAYOUT_AMOUNT)}. Saldo otomatis diperbarui setelah pencairan selesai diproses.
           </p>
 
           {feedback && (
@@ -220,7 +220,7 @@ export function PayoutSection({
         <GlassCard className="rounded-[28px] p-6 xl:col-span-7">
           <h2 className="text-lg font-bold text-white">Riwayat Pengajuan Pencairan</h2>
           <p className="mt-1 text-xs text-neutral-400">
-            Status pemrosesan transfer dari tabel <code className="text-lime-300">payout_requests</code>.
+            Pantau status pengajuan pencairan dana Anda.
           </p>
 
           {loading && payouts.length === 0 ? (

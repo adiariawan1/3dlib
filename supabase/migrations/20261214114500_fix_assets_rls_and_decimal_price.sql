@@ -47,20 +47,21 @@ stable
 security definer
 set search_path = public
 as $$
-  select exists (
-    select 1
-    from public.profiles p
-    where p.id = auth.uid()
-      and p.role = 'admin'
-      and p.is_active is not false
-  );
+  select auth.uid() is not null
+    and exists (
+      select 1
+      from public.profiles p
+      where p.id = auth.uid()
+        and p.role = 'admin'
+        and p.is_active is not false
+    );
 $$;
 
 revoke all on function public.is_seller_or_admin() from public, anon;
 grant execute on function public.is_seller_or_admin() to authenticated;
 
-revoke all on function public.is_admin_user() from public, anon;
-grant execute on function public.is_admin_user() to authenticated;
+revoke all on function public.is_admin_user() from public;
+grant execute on function public.is_admin_user() to anon, authenticated;
 
 -- ---------------------------------------------------------------------
 -- 2. LEPAS SEMENTARA POLICY YANG MERUJUK KOLOM MONETER SEBELUM ALTER TYPE
@@ -69,6 +70,8 @@ grant execute on function public.is_admin_user() to authenticated;
 --     transaksi yang sama).
 -- ---------------------------------------------------------------------
 drop policy if exists "assets_select_public_or_owner_or_admin" on public.assets;
+drop policy if exists "assets_select_published_public" on public.assets;
+drop policy if exists "assets_select_owner_or_admin" on public.assets;
 drop policy if exists "assets_insert_seller_or_admin" on public.assets;
 drop policy if exists "assets_update_owner_or_admin" on public.assets;
 drop policy if exists "assets_delete_owner_or_admin" on public.assets;
@@ -134,15 +137,22 @@ $$;
 --    dan Admin memiliki akses penuh moderasi.
 -- ---------------------------------------------------------------------
 alter table public.assets enable row level security;
+alter table public.assets no force row level security;
 
-create policy "assets_select_public_or_owner_or_admin"
+create policy "assets_select_published_public"
   on public.assets
   as permissive
   for select
   to anon, authenticated
+  using (status = 'published');
+
+create policy "assets_select_owner_or_admin"
+  on public.assets
+  as permissive
+  for select
+  to authenticated
   using (
-    status = 'published'
-    or seller_id = (select auth.uid())
+    seller_id = (select auth.uid())
     or public.is_admin_user()
   );
 

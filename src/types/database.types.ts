@@ -20,6 +20,7 @@ export type LedgerEntryType =
   | 'refund_deduction'
   | 'refund'
   | 'adjustment';
+export type PlatformTreasuryEntryType = 'platform_fee' | 'withdrawal' | 'adjustment';
 
 // 2. ANTARMUKA UTAMA DATABASE UNTUK KLIEN SUPABASE
 export interface Database {
@@ -463,6 +464,64 @@ export interface Database {
           },
         ];
       };
+      platform_treasury: {
+        Row: {
+          id: string;
+          order_id: string | null;
+          order_item_id: string | null;
+          entry_type: PlatformTreasuryEntryType;
+          gross_sale_amount: number;
+          amount: number;
+          description: string | null;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          order_id?: string | null;
+          order_item_id?: string | null;
+          entry_type: PlatformTreasuryEntryType;
+          gross_sale_amount?: number;
+          amount: number;
+          description?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          order_id?: string | null;
+          order_item_id?: string | null;
+          entry_type?: PlatformTreasuryEntryType;
+          gross_sale_amount?: number;
+          amount?: number;
+          description?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'platform_treasury_order_id_fkey';
+            columns: ['order_id'];
+            isOneToOne: false;
+            referencedRelation: 'orders';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'platform_treasury_order_item_id_fkey';
+            columns: ['order_item_id'];
+            isOneToOne: true;
+            referencedRelation: 'order_items';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'platform_treasury_created_by_fkey';
+            columns: ['created_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
     };
     Views: {
       asset_rating_summary: {
@@ -494,6 +553,13 @@ export interface Database {
         };
         Returns: Database['public']['Tables']['orders']['Row'];
       };
+      withdraw_admin_treasury: {
+        Args: {
+          p_amount: number;
+          p_note?: string;
+        };
+        Returns: Database['public']['Tables']['platform_treasury']['Row'];
+      };
     };
     Enums: {
       user_role: UserRole;
@@ -519,4 +585,5 @@ export type OrderItemRow = Database['public']['Tables']['order_items']['Row'];
 export type PayoutRequestRow = Database['public']['Tables']['payout_requests']['Row'];
 export type SellerLedgerRow = Database['public']['Tables']['seller_ledgers']['Row'];
 export type AssetReviewRow = Database['public']['Tables']['asset_reviews']['Row'];
+export type PlatformTreasuryRow = Database['public']['Tables']['platform_treasury']['Row'];
 export type AssetRatingSummaryRow = Database['public']['Views']['asset_rating_summary']['Row'];
