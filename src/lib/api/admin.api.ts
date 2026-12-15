@@ -176,6 +176,24 @@ export async function fetchAllPayoutRequests(statusFilter?: PayoutStatus) {
   return data;
 }
 
+function formatPayoutProcessError(error: { message?: string; code?: string }): string {
+  const msg = (error.message ?? '').toLowerCase();
+
+  if (msg.includes('sudah ditransfer') || msg.includes('tidak dapat diubah')) {
+    return 'Pengajuan pencairan yang sudah ditransfer atau ditolak tidak dapat diubah kembali.';
+  }
+  if (msg.includes('hanya moderator admin') || msg.includes('hanya admin')) {
+    return 'Aksi ini hanya diperbolehkan untuk admin aktif.';
+  }
+  if (msg.includes('invalid input value for enum')) {
+    return 'Pembaruan status pencairan belum sinkron di server. Silakan hubungi pengelola.';
+  }
+  if (msg.includes('row-level security') || msg.includes('permission denied')) {
+    return 'Akun Anda tidak memiliki izin untuk memproses pencairan ini.';
+  }
+  return 'Gagal memproses pengajuan pencairan dana. Silakan coba lagi.';
+}
+
 export async function processPayoutRequest(
   input: ProcessPayoutInput
 ): Promise<PayoutRequestRow> {
@@ -198,6 +216,7 @@ export async function processPayoutRequest(
     .single();
 
   if (fetchError) {
+    console.error('[admin.processPayoutRequest]', fetchError);
     throw new Error('Pengajuan pencairan tidak ditemukan.');
   }
 
@@ -226,7 +245,8 @@ export async function processPayoutRequest(
     .single();
 
   if (error) {
-    throw new Error('Gagal memproses pengajuan pencairan dana. Silakan coba lagi.');
+    console.error('[admin.processPayoutRequest]', error);
+    throw new Error(formatPayoutProcessError(error));
   }
   return data;
 }
