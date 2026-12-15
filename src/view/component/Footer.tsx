@@ -81,18 +81,11 @@ export function Footer() {
               )}
 
               {role === 'admin' && (
-                <>
-                  <li>
-                    <Link to="/admin" className="transition hover:text-amber-300">
-                      Moderasi Admin
-                    </Link>
-                  </li>
-                  <li>
-                    <Link to="/studio" className="transition hover:text-white">
-                      Studio Kreator
-                    </Link>
-                  </li>
-                </>
+                <li>
+                  <Link to="/admin" className="transition hover:text-amber-300">
+                    Dasbor Admin
+                  </Link>
+                </li>
               )}
 
               <li>

@@ -124,10 +124,7 @@ export function WorkspaceDrawer({
             });
           }
         });
-    } else if (
-      activeTab === 'seller' &&
-      (profile.role === 'seller' || profile.role === 'admin')
-    ) {
+    } else if (activeTab === 'seller' && profile.role === 'seller') {
       getSellerBalanceSummary(profile.id)
         .then((balanceData) => {
           if (!cancelled) setBalance(balanceData);
@@ -301,13 +298,13 @@ export function WorkspaceDrawer({
               Unduhan
             </button>
           )}
-          {profile && (profile.role === 'seller' || profile.role === 'admin') && (
+          {profile?.role === 'seller' && (
             <button
               type="button"
               onClick={() => onChangeTab('seller')}
               className={getTabClass('seller', activeTab === 'seller', currentRole)}
             >
-              Studio
+              Studio Kreator
             </button>
           )}
           {profile?.role === 'admin' && (
@@ -316,7 +313,7 @@ export function WorkspaceDrawer({
               onClick={() => onChangeTab('admin')}
               className={getTabClass('admin', activeTab === 'admin', currentRole)}
             >
-              Moderasi
+              Moderasi Admin
             </button>
           )}
         </div>
@@ -520,7 +517,7 @@ export function WorkspaceDrawer({
             </div>
           )}
 
-          {activeTab === 'seller' && profile && (
+          {activeTab === 'seller' && profile?.role === 'seller' && (
             <div className="space-y-4">
               <div className="rounded-2xl border border-lime-400/25 bg-lime-400/[0.08] p-4">
                 <p className="text-xs text-lime-200">Saldo Tersedia</p>
@@ -559,7 +556,7 @@ export function WorkspaceDrawer({
                 onClick={onClose}
                 className="flex w-full items-center justify-between rounded-2xl bg-amber-400 px-4 py-3 text-xs font-bold text-neutral-950 transition hover:bg-amber-300"
               >
-                <span>Buka Dasbor Moderasi</span>
+                <span>Buka Dasbor Admin</span>
                 <span aria-hidden>&rarr;</span>
               </Link>
 

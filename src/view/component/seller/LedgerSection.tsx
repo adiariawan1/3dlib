@@ -12,6 +12,7 @@ interface LedgerSectionProps {
   ledgers: SellerLedgerDetail[];
   assets: AssetRow[];
   loading: boolean;
+  platformFeePercent?: number;
 }
 
 type LedgerFilter = 'all' | 'sale' | 'payout' | 'refund' | 'adjustment';
@@ -44,8 +45,16 @@ function matchesLedgerFilter(entryType: LedgerEntryType, filter: LedgerFilter): 
   return entryType === filter;
 }
 
-export function LedgerSection({ ledgers, assets, loading }: LedgerSectionProps) {
+export function LedgerSection({
+  ledgers,
+  assets,
+  loading,
+  platformFeePercent = 10,
+}: LedgerSectionProps) {
   const [filter, setFilter] = useState<LedgerFilter>('all');
+  const feePercentLabel = Number(platformFeePercent).toLocaleString('id-ID', {
+    maximumFractionDigits: 2,
+  });
 
   const assetTitleById = new Map(assets.map((asset) => [asset.id, asset.title]));
   const filtered = ledgers.filter((entry) => matchesLedgerFilter(entry.entry_type, filter));
@@ -81,9 +90,9 @@ export function LedgerSection({ ledgers, assets, loading }: LedgerSectionProps) 
           loading={loading && ledgers.length === 0}
         />
         <StatCard
-          label="Biaya Platform (10%)"
+          label={`Biaya Platform (${feePercentLabel}%)`}
           value={formatRupiah(totalPlatformFee)}
-          hint="Potongan layanan platform 10%"
+          hint={`Potongan layanan platform ${feePercentLabel}%`}
           loading={loading && ledgers.length === 0}
         />
         <StatCard

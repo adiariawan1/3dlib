@@ -1,4 +1,5 @@
 import { supabase } from '../supabase/client';
+import { fetchPlatformSettings } from './admin.api';
 import type {
   OrderRow,
   PayoutRequestRow,
@@ -26,7 +27,8 @@ export interface SellerBalanceSummary {
   availableBalance: number;
 }
 
-const PLATFORM_FEE_RATE = 0.1;
+const FALLBACK_PLATFORM_FEE_PERCENT = 10;
+const FALLBACK_MIN_PAYOUT_AMOUNT = 10000;
 const MAX_PAYMENT_METHOD_LENGTH = 80;
 
 function roundCurrency(value: number): number {
@@ -81,16 +83,28 @@ export async function createOrder(
     throw new Error('Keranjang belanja tidak boleh kosong');
   }
 
-  // Ambil harga & seller_id asli dari database agar state keranjang lokal tidak dapat dimanipulasi
-  const { data: liveAssets, error: assetsError } = await supabase
-    .from('assets')
-    .select('id, seller_id, title, price, status')
-    .in('id', uniqueAssetIds)
-    .eq('status', 'published');
+  // Ambil harga & seller_id asli dari database serta persentase potongan platform aktif
+  const [assetsResult, settings] = await Promise.all([
+    supabase
+      .from('assets')
+      .select('id, seller_id, title, price, status')
+      .in('id', uniqueAssetIds)
+      .eq('status', 'published'),
+    fetchPlatformSettings().catch(() => null),
+  ]);
+
+  const { data: liveAssets, error: assetsError } = assetsResult;
 
   if (assetsError) {
     throw new Error('Gagal memeriksa ketersediaan aset di keranjang.');
   }
+
+  const rawFeePercent = settings ? Number(settings.platform_fee_percent) : FALLBACK_PLATFORM_FEE_PERCENT;
+  const feePercent =
+    Number.isFinite(rawFeePercent) && rawFeePercent >= 0 && rawFeePercent <= 50
+      ? rawFeePercent
+      : FALLBACK_PLATFORM_FEE_PERCENT;
+  const platformFeeRate = feePercent / 100;
 
   const assetById = new Map((liveAssets ?? []).map((asset) => [asset.id, asset]));
   if (assetById.size !== uniqueAssetIds.length) {
@@ -114,7 +128,7 @@ export async function createOrder(
     }
 
     const price = roundCurrency(rawPrice);
-    const fee = roundCurrency(price * PLATFORM_FEE_RATE);
+    const fee = roundCurrency(price * platformFeeRate);
     const sellerNet = roundCurrency(price - fee);
     return {
       asset_id: asset.id,
@@ -323,7 +337,26 @@ export async function requestSellerPayout(
   }
 
   const requestedAmount = roundCurrency(input.amount);
-  const balance = await getSellerBalanceSummary(verifiedSellerId);
+  const [balance, settings] = await Promise.all([
+    getSellerBalanceSummary(verifiedSellerId),
+    fetchPlatformSettings().catch(() => null),
+  ]);
+
+  const rawMinPayout = settings ? Number(settings.min_payout_amount) : FALLBACK_MIN_PAYOUT_AMOUNT;
+  const minPayout =
+    Number.isFinite(rawMinPayout) && rawMinPayout >= 0
+      ? roundCurrency(rawMinPayout)
+      : FALLBACK_MIN_PAYOUT_AMOUNT;
+
+  if (requestedAmount < minPayout) {
+    throw new Error(
+      `Minimal pencairan dana adalah Rp ${minPayout.toLocaleString('id-ID', {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 2,
+      })}.`
+    );
+  }
+
   if (requestedAmount > balance.availableBalance) {
     throw new Error('Nominal pencairan melebihi saldo tersedia Anda saat ini.');
   }

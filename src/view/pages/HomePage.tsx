@@ -93,7 +93,7 @@ export function HomePage() {
   const spotlightAssets = assets.slice(0, 3);
 
   const isOwnHeroAsset = Boolean(
-    profile &&
+    profile?.role === 'seller' &&
       activeHeroAsset &&
       (activeHeroAsset.seller_id === profile.id || activeHeroAsset.profiles?.id === profile.id)
   );
@@ -138,8 +138,8 @@ export function HomePage() {
           : activeRole === 'admin'
             ? {
                 title: 'Belum ada aset dipublikasikan',
-                desc: 'Tinjau antrean moderasi untuk memublikasikan aset ke katalog.',
-                cta: 'Moderasi Admin',
+                desc: 'Tinjau antrean moderasi di Dasbor Admin untuk memublikasikan aset ke katalog.',
+                cta: 'Dasbor Admin',
                 onAction: () => navigate('/admin'),
               }
             : {

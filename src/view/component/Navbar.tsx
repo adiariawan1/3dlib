@@ -316,61 +316,62 @@ export function Navbar({
                   </div>
 
                   <div className="mt-1.5 space-y-0.5">
-                    {isAdmin && (
+                    {isAdmin ? (
                       <NavLink
                         to="/admin"
                         onClick={() => setUserMenuOpen(false)}
                         className={menuItemClass}
                       >
-                        <span className="text-amber-300">Moderasi Admin</span>
+                        <span className="text-amber-300">Dasbor Admin</span>
                         <span className="text-neutral-500">&rsaquo;</span>
                       </NavLink>
+                    ) : (
+                      <>
+                        {isSeller && (
+                          <>
+                            <NavLink
+                              to="/studio"
+                              onClick={() => setUserMenuOpen(false)}
+                              className={menuItemClass}
+                            >
+                              <span className="text-lime-300">Studio Kreator</span>
+                              <span className="text-neutral-500">&rsaquo;</span>
+                            </NavLink>
+                            <NavLink
+                              to="/studio/upload"
+                              onClick={() => setUserMenuOpen(false)}
+                              className={menuItemClass}
+                            >
+                              <span>Unggah Aset</span>
+                              <span className="text-neutral-500">&rsaquo;</span>
+                            </NavLink>
+                          </>
+                        )}
+
+                        <NavLink
+                          to="/library"
+                          onClick={() => setUserMenuOpen(false)}
+                          className={menuItemClass}
+                        >
+                          <span className={profile.role === 'buyer' ? 'text-sky-300' : ''}>
+                            Pustaka Saya
+                          </span>
+                          <span className="text-neutral-500">&rsaquo;</span>
+                        </NavLink>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUserMenuOpen(false);
+                            onOpenWorkspace('cart');
+                          }}
+                          className={menuItemClass}
+                        >
+                          <span>Keranjang</span>
+                          <span className="text-[11px] text-neutral-400">{cartCount}</span>
+                        </button>
+                      </>
                     )}
-
-                    {(isSeller || isAdmin) && (
-                      <NavLink
-                        to="/studio"
-                        onClick={() => setUserMenuOpen(false)}
-                        className={menuItemClass}
-                      >
-                        <span className={isSeller ? 'text-lime-300' : ''}>Studio Kreator</span>
-                        <span className="text-neutral-500">&rsaquo;</span>
-                      </NavLink>
-                    )}
-
-                    {isSeller && (
-                      <NavLink
-                        to="/studio/upload"
-                        onClick={() => setUserMenuOpen(false)}
-                        className={menuItemClass}
-                      >
-                        <span>Unggah Aset</span>
-                        <span className="text-neutral-500">&rsaquo;</span>
-                      </NavLink>
-                    )}
-
-                    <NavLink
-                      to="/library"
-                      onClick={() => setUserMenuOpen(false)}
-                      className={menuItemClass}
-                    >
-                      <span className={profile.role === 'buyer' ? 'text-sky-300' : ''}>
-                        Pustaka Saya
-                      </span>
-                      <span className="text-neutral-500">&rsaquo;</span>
-                    </NavLink>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUserMenuOpen(false);
-                        onOpenWorkspace('cart');
-                      }}
-                      className={menuItemClass}
-                    >
-                      <span>Keranjang</span>
-                      <span className="text-[11px] text-neutral-400">{cartCount}</span>
-                    </button>
 
                     <div className="my-1 border-t border-white/[0.08]" />
 
@@ -513,42 +514,38 @@ export function Navbar({
                   <span className={roleMeta.accentTextClass}>· {roleMeta.shortLabel}</span>
                 </div>
 
-                {isAdmin && (
+                {isAdmin ? (
                   <NavLink
                     to="/admin"
                     onClick={() => setMobileNavOpen(false)}
                     className="block rounded-xl bg-amber-400 px-3 py-2.5 text-center text-xs font-bold text-neutral-950"
                   >
-                    Moderasi Admin
+                    Dasbor Admin
                   </NavLink>
-                )}
-
-                <div className={`grid gap-2 ${isSeller || isAdmin ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                  {(isSeller || isAdmin) && (
+                ) : (
+                  <div className={`grid gap-2 ${isSeller ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                    {isSeller && (
+                      <NavLink
+                        to="/studio"
+                        onClick={() => setMobileNavOpen(false)}
+                        className="rounded-xl bg-lime-400 px-3 py-2.5 text-center text-xs font-bold text-neutral-950"
+                      >
+                        Studio Kreator
+                      </NavLink>
+                    )}
                     <NavLink
-                      to="/studio"
+                      to="/library"
                       onClick={() => setMobileNavOpen(false)}
-                      className={`rounded-xl px-3 py-2.5 text-center text-xs font-bold ${
-                        isSeller
-                          ? 'bg-lime-400 text-neutral-950'
+                      className={`rounded-xl px-3 py-2.5 text-center text-xs font-semibold ${
+                        profile.role === 'buyer'
+                          ? 'bg-sky-400 font-bold text-neutral-950'
                           : 'border border-white/12 bg-white/[0.04] text-white'
                       }`}
                     >
-                      Studio Kreator
+                      Pustaka Saya
                     </NavLink>
-                  )}
-                  <NavLink
-                    to="/library"
-                    onClick={() => setMobileNavOpen(false)}
-                    className={`rounded-xl px-3 py-2.5 text-center text-xs font-semibold ${
-                      profile.role === 'buyer'
-                        ? 'bg-sky-400 font-bold text-neutral-950'
-                        : 'border border-white/12 bg-white/[0.04] text-white'
-                    }`}
-                  >
-                    Pustaka Saya
-                  </NavLink>
-                </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

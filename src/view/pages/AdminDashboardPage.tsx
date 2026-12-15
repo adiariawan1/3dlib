@@ -1,12 +1,17 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  deleteUserAccount,
   processPayoutRequest,
   reviewAsset,
+  setUserActiveStatus,
+  updatePlatformSettings,
   withdrawAdminTreasury,
+  type AdminTreasurySummary,
 } from '../../lib/api/admin.api';
 import {
   formatBytes,
+  formatDate,
   formatDateTime,
   formatNumber,
   formatRupiah,
@@ -14,7 +19,10 @@ import {
 } from '../../lib/format';
 import type {
   PayoutStatus,
+  PlatformSettingsRow,
   PlatformTreasuryEntryType,
+  ProfileRow,
+  UserRole,
 } from '../../types/database.types';
 import {
   ASSET_STATUS_LABEL,
@@ -32,10 +40,12 @@ import {
   type AdminPayoutRequest,
   type AdminPendingAsset,
   type AdminPublishedAsset,
+  type AdminTreasuryEntry,
 } from '../component/admin/useAdminDashboard';
 
-type AdminTab = 'assets' | 'payouts' | 'categories' | 'treasury';
+type AdminTab = 'assets' | 'treasury' | 'payouts' | 'users' | 'settings' | 'categories';
 type PayoutFilter = 'all' | PayoutStatus;
+type UserFilter = 'all' | 'active' | 'banned' | 'buyer' | 'seller';
 
 interface ActionFeedback {
   type: 'success' | 'error';
@@ -57,8 +67,28 @@ const PAYOUT_FILTER_OPTIONS: { id: PayoutFilter; label: string }[] = [
   { id: 'rejected', label: 'Ditolak' },
 ];
 
+const USER_FILTER_OPTIONS: { id: UserFilter; label: string }[] = [
+  { id: 'all', label: 'Semua' },
+  { id: 'active', label: 'Aktif' },
+  { id: 'banned', label: 'Nonaktif / Banned' },
+  { id: 'buyer', label: 'Pembeli' },
+  { id: 'seller', label: 'Kreator' },
+];
+
+const USER_ROLE_LABEL: Record<UserRole, string> = {
+  buyer: 'Pembeli',
+  seller: 'Kreator',
+  admin: 'Admin',
+};
+
+const USER_ROLE_STYLE: Record<UserRole, string> = {
+  buyer: 'bg-sky-400/15 text-sky-300',
+  seller: 'bg-lime-400/15 text-lime-300',
+  admin: 'bg-amber-400/15 text-amber-300',
+};
+
 const TREASURY_ENTRY_LABEL: Record<PlatformTreasuryEntryType, string> = {
-  platform_fee: 'Potongan 10%',
+  platform_fee: 'Potongan Layanan',
   withdrawal: 'Penarikan Kas',
   adjustment: 'Penyesuaian',
 };
@@ -68,6 +98,9 @@ const TREASURY_ENTRY_STYLE: Record<PlatformTreasuryEntryType, string> = {
   withdrawal: 'bg-red-400/15 text-red-300',
   adjustment: 'bg-sky-400/15 text-sky-300',
 };
+
+const INPUT_CLASS =
+  'w-full rounded-xl border border-white/12 bg-[#101612] px-3.5 py-2.5 text-xs text-white placeholder-neutral-500 outline-none transition focus:border-amber-400 disabled:opacity-50';
 
 function parseDecimalAmount(raw: string): number {
   const cleaned = raw.trim().replace(/\s+/g, '');
@@ -90,6 +123,18 @@ function formatSignedRupiah(amount: number): string {
   const numeric = Number(amount);
   const sign = numeric < 0 ? '-' : '+';
   return `${sign}${formatRupiah(Math.abs(numeric))}`;
+}
+
+function formatPercentValue(value: number): string {
+  const num = Number(value);
+  return Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/\.?0+$/, '');
+}
+
+function formatBankDestination(entry: AdminTreasuryEntry): string | null {
+  const parts = [entry.bank_name, entry.account_number, entry.account_holder]
+    .map((part) => part?.trim())
+    .filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? parts.join(' • ') : null;
 }
 
 interface PendingAssetCardProps {
@@ -242,7 +287,7 @@ function PendingAssetInspectionCard({
               onChange={(e) => onChangeReason(e.target.value)}
               placeholder="Alasan penolakan (wajib jika menolak)..."
               aria-label={`Alasan penolakan untuk ${asset.title}`}
-              className="w-full rounded-xl border border-white/12 bg-[#101612] px-3.5 py-2 text-xs text-white placeholder-neutral-500 outline-none transition focus:border-amber-400"
+              className={INPUT_CLASS}
             />
 
             <div className="flex flex-col gap-2 sm:flex-row">
@@ -330,7 +375,7 @@ function PayoutRequestCard({
             onChange={(e) => onChangeNote(e.target.value)}
             placeholder="Catatan admin / referensi transfer..."
             aria-label={`Catatan pencairan ${sellerName}`}
-            className="w-full rounded-xl border border-white/12 bg-[#101612] px-3.5 py-2 text-xs text-white placeholder-neutral-500 outline-none transition focus:border-amber-400"
+            className={INPUT_CLASS}
           />
 
           <div className="flex flex-wrap items-center gap-2">
@@ -367,11 +412,897 @@ function PayoutRequestCard({
   );
 }
 
+interface AdminTreasuryTabProps {
+  entries: AdminTreasuryEntry[];
+  summary: AdminTreasurySummary;
+  feePercent: number;
+  loading: boolean;
+  treasuryError: string | null;
+  onRefresh: () => void;
+  onFeedback: (feedback: ActionFeedback) => void;
+}
+
+function AdminTreasuryTab({
+  entries,
+  summary,
+  feePercent,
+  loading,
+  treasuryError,
+  onRefresh,
+  onFeedback,
+}: AdminTreasuryTabProps) {
+  const [amountInput, setAmountInput] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [accountHolder, setAccountHolder] = useState('');
+  const [note, setNote] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const feeLabel = formatPercentValue(feePercent);
+  const canWithdraw = summary.currentBalance > 0;
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    const parsedAmount = parseDecimalAmount(amountInput);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      onFeedback({ type: 'error', text: 'Masukkan nominal penarikan kas yang valid.' });
+      return;
+    }
+    if (parsedAmount > summary.currentBalance) {
+      onFeedback({
+        type: 'error',
+        text: `Nominal melebihi saldo kas tersedia (${formatRupiah(summary.currentBalance)}).`,
+      });
+      return;
+    }
+    if (bankName.trim().length < 2) {
+      onFeedback({ type: 'error', text: 'Isi nama bank atau e-wallet tujuan.' });
+      return;
+    }
+    if (accountNumber.trim().length < 4) {
+      onFeedback({ type: 'error', text: 'Isi nomor rekening atau akun tujuan yang valid.' });
+      return;
+    }
+    if (accountHolder.trim().length < 2) {
+      onFeedback({ type: 'error', text: 'Isi nama pemilik rekening tujuan.' });
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await withdrawAdminTreasury({
+        amount: parsedAmount,
+        bankName: bankName.trim(),
+        accountNumber: accountNumber.trim(),
+        accountHolder: accountHolder.trim(),
+        note: note.trim() || undefined,
+      });
+      setAmountInput('');
+      setNote('');
+      onRefresh();
+      onFeedback({
+        type: 'success',
+        text: `Penarikan kas ${formatRupiah(parsedAmount)} ke ${bankName.trim()} berhasil dicatat.`,
+      });
+    } catch (err) {
+      onFeedback({
+        type: 'error',
+        text: getErrorMessage(err, 'Gagal mencatat penarikan kas.'),
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {treasuryError && (
+        <div className="rounded-2xl border border-red-400/35 bg-red-500/10 p-4 text-xs text-red-200">
+          {treasuryError}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <StatCard
+          label="Saldo Kas Tersedia"
+          value={formatRupiah(summary.currentBalance)}
+          hint={`Volume transaksi ${formatRupiah(summary.totalGrossVolume)}`}
+          accent
+          loading={loading}
+        />
+        <StatCard
+          label={`Total Pemasukan Potongan (${feeLabel}%)`}
+          value={formatRupiah(summary.totalFeeIncome)}
+          hint={`${formatNumber(summary.feeTransactionCount)} transaksi lunas`}
+          loading={loading}
+        />
+        <StatCard
+          label="Total Penarikan Kas"
+          value={formatRupiah(summary.totalWithdrawn)}
+          loading={loading}
+        />
+      </div>
+
+      <GlassCard className="rounded-3xl p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-white">Penarikan Saldo Potongan</h3>
+          {canWithdraw && (
+            <button
+              type="button"
+              onClick={() => setAmountInput(String(summary.currentBalance))}
+              className="text-xs font-medium text-amber-300 transition hover:text-amber-200 hover:underline"
+            >
+              Tarik Semua ({formatRupiah(summary.currentBalance)})
+            </button>
+          )}
+        </div>
+
+        <form
+          onSubmit={(event) => void handleSubmit(event)}
+          className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12"
+        >
+          <div className="lg:col-span-3">
+            <label htmlFor="treasury-amount" className="mb-1 block text-[11px] text-neutral-400">
+              Nominal (IDR)
+            </label>
+            <input
+              id="treasury-amount"
+              type="text"
+              inputMode="decimal"
+              required
+              value={amountInput}
+              onChange={(e) => setAmountInput(e.target.value.replace(/[^\d.,\s]/g, ''))}
+              placeholder="Contoh: 150000"
+              disabled={submitting || !canWithdraw}
+              className={INPUT_CLASS}
+            />
+          </div>
+
+          <div className="lg:col-span-3">
+            <label htmlFor="treasury-bank" className="mb-1 block text-[11px] text-neutral-400">
+              Nama Bank / E-Wallet
+            </label>
+            <input
+              id="treasury-bank"
+              type="text"
+              required
+              value={bankName}
+              onChange={(e) => setBankName(e.target.value)}
+              placeholder="BCA, Mandiri, BNI, GoPay"
+              disabled={submitting || !canWithdraw}
+              className={INPUT_CLASS}
+            />
+          </div>
+
+          <div className="lg:col-span-3">
+            <label htmlFor="treasury-account" className="mb-1 block text-[11px] text-neutral-400">
+              Nomor Rekening
+            </label>
+            <input
+              id="treasury-account"
+              type="text"
+              required
+              value={accountNumber}
+              onChange={(e) => setAccountNumber(e.target.value)}
+              placeholder="Nomor rekening tujuan"
+              disabled={submitting || !canWithdraw}
+              className={INPUT_CLASS}
+            />
+          </div>
+
+          <div className="lg:col-span-3">
+            <label htmlFor="treasury-holder" className="mb-1 block text-[11px] text-neutral-400">
+              Atas Nama
+            </label>
+            <input
+              id="treasury-holder"
+              type="text"
+              required
+              value={accountHolder}
+              onChange={(e) => setAccountHolder(e.target.value)}
+              placeholder="Nama pemilik rekening"
+              disabled={submitting || !canWithdraw}
+              className={INPUT_CLASS}
+            />
+          </div>
+
+          <div className="sm:col-span-2 lg:col-span-9">
+            <label htmlFor="treasury-note" className="mb-1 block text-[11px] text-neutral-400">
+              Catatan (opsional)
+            </label>
+            <input
+              id="treasury-note"
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Referensi transfer atau keterangan penarikan..."
+              disabled={submitting || !canWithdraw}
+              className={INPUT_CLASS}
+            />
+          </div>
+
+          <div className="flex items-end sm:col-span-2 lg:col-span-3">
+            <button
+              type="submit"
+              disabled={submitting || !canWithdraw}
+              className="w-full rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-bold text-neutral-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {submitting ? 'Memproses...' : 'Tarik Saldo Kas'}
+            </button>
+          </div>
+        </form>
+      </GlassCard>
+
+      <GlassCard className="rounded-3xl p-4 sm:p-6">
+        <h3 className="text-sm font-bold text-white">
+          Riwayat Mutasi Kas ({formatNumber(entries.length)})
+        </h3>
+
+        {loading ? (
+          <div className="mt-4 h-40 animate-pulse rounded-2xl bg-white/5" />
+        ) : entries.length === 0 ? (
+          <div className="mt-4">
+            <EmptyState
+              className="max-w-none border-dashed bg-black/20 p-6 shadow-none"
+              title="Belum Ada Mutasi Kas"
+              description={`Potongan layanan ${feeLabel}% dari setiap transaksi penjualan yang lunas akan tercatat otomatis di sini.`}
+            />
+          </div>
+        ) : (
+          <>
+            <div className="mt-4 space-y-3 md:hidden">
+              {entries.map((entry) => {
+                const amountValue = Number(entry.amount);
+                const grossValue = Number(entry.gross_sale_amount);
+                const isPositive = amountValue >= 0;
+                const destination = formatBankDestination(entry);
+                return (
+                  <div
+                    key={entry.id}
+                    className="rounded-2xl border border-white/10 bg-black/25 p-3.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${TREASURY_ENTRY_STYLE[entry.entry_type]}`}
+                      >
+                        {TREASURY_ENTRY_LABEL[entry.entry_type]}
+                      </span>
+                      <span className="text-[11px] text-neutral-500">
+                        {formatDateTime(entry.created_at)}
+                      </span>
+                    </div>
+                    <p className="mt-2 break-words text-neutral-200">
+                      {entry.description || TREASURY_ENTRY_LABEL[entry.entry_type]}
+                    </p>
+                    {entry.order_code && (
+                      <p className="mt-1 font-mono text-[11px] text-neutral-400">
+                        Pesanan: {entry.order_code}
+                      </p>
+                    )}
+                    {destination && (
+                      <p className="mt-1 break-words text-[11px] text-amber-200/90">
+                        Tujuan: {destination}
+                      </p>
+                    )}
+                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/10 pt-2.5">
+                      <span className="text-[11px] text-neutral-400">
+                        Transaksi: {grossValue > 0 ? formatRupiah(grossValue) : '—'}
+                      </span>
+                      <span
+                        className={`font-bold ${isPositive ? 'text-lime-300' : 'text-red-300'}`}
+                      >
+                        {formatSignedRupiah(amountValue)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="mt-4 hidden overflow-x-auto md:block">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-white/10 text-[11px] font-semibold text-neutral-400">
+                    <th className="py-3 pr-4">Tanggal</th>
+                    <th className="py-3 pr-4">Jenis</th>
+                    <th className="py-3 pr-4">Keterangan &amp; Tujuan</th>
+                    <th className="py-3 pr-4 text-right">Nilai Transaksi</th>
+                    <th className="py-3 text-right">Jumlah Kas</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.06]">
+                  {entries.map((entry) => {
+                    const amountValue = Number(entry.amount);
+                    const grossValue = Number(entry.gross_sale_amount);
+                    const isPositive = amountValue >= 0;
+                    const destination = formatBankDestination(entry);
+                    return (
+                      <tr key={entry.id} className="hover:bg-white/[0.02]">
+                        <td className="whitespace-nowrap py-3 pr-4 text-neutral-400">
+                          {formatDateTime(entry.created_at)}
+                        </td>
+                        <td className="whitespace-nowrap py-3 pr-4">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${TREASURY_ENTRY_STYLE[entry.entry_type]}`}
+                          >
+                            {TREASURY_ENTRY_LABEL[entry.entry_type]}
+                          </span>
+                        </td>
+                        <td className="max-w-md py-3 pr-4 text-neutral-200">
+                          <p className="break-words">
+                            {entry.description || TREASURY_ENTRY_LABEL[entry.entry_type]}
+                          </p>
+                          {entry.order_code && (
+                            <p className="mt-0.5 font-mono text-[11px] text-neutral-500">
+                              {entry.order_code}
+                            </p>
+                          )}
+                          {destination && (
+                            <p className="mt-0.5 break-words text-[11px] text-amber-200/85">
+                              {destination}
+                            </p>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap py-3 pr-4 text-right text-neutral-300">
+                          {grossValue > 0 ? formatRupiah(grossValue) : '—'}
+                        </td>
+                        <td
+                          className={`whitespace-nowrap py-3 text-right font-semibold ${
+                            isPositive ? 'text-lime-300' : 'text-red-300'
+                          }`}
+                        >
+                          {formatSignedRupiah(amountValue)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </GlassCard>
+    </div>
+  );
+}
+
+interface AdminUsersTabProps {
+  users: ProfileRow[];
+  currentAdminId: string;
+  loading: boolean;
+  usersError: string | null;
+  onRefresh: () => void;
+  onFeedback: (feedback: ActionFeedback) => void;
+}
+
+function AdminUsersTab({
+  users,
+  currentAdminId,
+  loading,
+  usersError,
+  onRefresh,
+  onFeedback,
+}: AdminUsersTabProps) {
+  const [filter, setFilter] = useState<UserFilter>('all');
+  const [search, setSearch] = useState('');
+  const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const filterCounts = useMemo<Record<UserFilter, number>>(() => {
+    const counts: Record<UserFilter, number> = {
+      all: users.length,
+      active: 0,
+      banned: 0,
+      buyer: 0,
+      seller: 0,
+    };
+    for (const user of users) {
+      if (user.is_active) counts.active += 1;
+      else counts.banned += 1;
+      if (user.role === 'buyer') counts.buyer += 1;
+      if (user.role === 'seller') counts.seller += 1;
+    }
+    return counts;
+  }, [users]);
+
+  const filteredUsers = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return users.filter((user) => {
+      if (filter === 'active' && !user.is_active) return false;
+      if (filter === 'banned' && user.is_active) return false;
+      if (filter === 'buyer' && user.role !== 'buyer') return false;
+      if (filter === 'seller' && user.role !== 'seller') return false;
+      if (query) {
+        const haystack = [user.full_name, user.username, user.store_name]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+      return true;
+    });
+  }, [users, filter, search]);
+
+  const handleToggleActive = async (user: ProfileRow) => {
+    setBusyUserId(user.id);
+    try {
+      const nextActive = !user.is_active;
+      await setUserActiveStatus(user.id, nextActive);
+      setConfirmDeleteId(null);
+      onRefresh();
+      onFeedback({
+        type: 'success',
+        text: nextActive
+          ? `Akun @${user.username} kembali diaktifkan.`
+          : `Akun @${user.username} telah dinonaktifkan (banned).`,
+      });
+    } catch (err) {
+      onFeedback({
+        type: 'error',
+        text: getErrorMessage(err, 'Gagal memperbarui status akun pengguna.'),
+      });
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleDeleteUser = async (user: ProfileRow) => {
+    setBusyUserId(user.id);
+    try {
+      await deleteUserAccount(user.id);
+      setConfirmDeleteId(null);
+      onRefresh();
+      onFeedback({
+        type: 'success',
+        text: `Akun @${user.username} berhasil dihapus secara permanen.`,
+      });
+    } catch (err) {
+      onFeedback({
+        type: 'error',
+        text: getErrorMessage(err, 'Gagal menghapus akun pengguna.'),
+      });
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const renderUserActions = (user: ProfileRow) => {
+    const isSelf = user.id === currentAdminId;
+    const isAdminAccount = user.role === 'admin';
+    const isProtected = isSelf || isAdminAccount;
+    const isBusy = busyUserId === user.id;
+
+    if (isProtected) {
+      return (
+        <span className="text-[11px] text-neutral-500">
+          {isSelf ? 'Akun Anda' : 'Terlindungi'}
+        </span>
+      );
+    }
+
+    if (confirmDeleteId === user.id) {
+      return (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-medium text-red-300">Yakin hapus permanen?</span>
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => void handleDeleteUser(user)}
+            className="rounded-lg bg-red-500 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-red-400 disabled:opacity-60"
+          >
+            {isBusy ? 'Menghapus...' : 'Ya, Hapus'}
+          </button>
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => setConfirmDeleteId(null)}
+            className="rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-neutral-300 transition hover:bg-white/10"
+          >
+            Batal
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={() => void handleToggleActive(user)}
+          className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-60 ${
+            user.is_active
+              ? 'border border-amber-400/35 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20'
+              : 'bg-lime-400 text-neutral-950 hover:bg-lime-300'
+          }`}
+        >
+          {isBusy ? 'Memproses...' : user.is_active ? 'Ban Akun' : 'Aktifkan'}
+        </button>
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={() => setConfirmDeleteId(user.id)}
+          className="rounded-lg border border-red-400/35 px-2.5 py-1 text-[11px] font-semibold text-red-300 transition hover:bg-red-500/15 disabled:opacity-60"
+        >
+          Hapus Akun
+        </button>
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-4">
+      {usersError && (
+        <div className="rounded-2xl border border-red-400/35 bg-red-500/10 p-4 text-xs text-red-200">
+          {usersError}
+        </div>
+      )}
+
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap gap-2">
+          {USER_FILTER_OPTIONS.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setFilter(opt.id)}
+              className={`rounded-xl px-3.5 py-1.5 text-xs font-medium transition ${
+                filter === opt.id
+                  ? 'border border-amber-400/50 bg-amber-400/15 text-amber-200'
+                  : 'border border-white/10 bg-white/[0.03] text-neutral-400 hover:text-white'
+              }`}
+            >
+              {opt.label} ({filterCounts[opt.id]})
+            </button>
+          ))}
+        </div>
+
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Cari nama, username, atau studio..."
+          aria-label="Cari pengguna"
+          className="w-full rounded-xl border border-white/12 bg-[#101612] px-3.5 py-2 text-xs text-white placeholder-neutral-500 outline-none transition focus:border-amber-400 lg:w-72"
+        />
+      </div>
+
+      {loading ? (
+        <GlassCard className="h-56 animate-pulse rounded-3xl p-6">
+          <div className="h-full w-full" />
+        </GlassCard>
+      ) : filteredUsers.length === 0 ? (
+        <EmptyState
+          title="Pengguna Tidak Ditemukan"
+          description="Tidak ada akun yang cocok dengan filter atau pencarian saat ini."
+          action={
+            filter !== 'all' || search.trim() !== '' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilter('all');
+                  setSearch('');
+                }}
+                className="rounded-xl border border-white/15 px-4 py-2 text-xs text-neutral-200 hover:bg-white/10"
+              >
+                Reset Filter
+              </button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <GlassCard className="rounded-3xl p-4 sm:p-6">
+          <div className="space-y-3 md:hidden">
+            {filteredUsers.map((user) => (
+              <div
+                key={user.id}
+                className="rounded-2xl border border-white/10 bg-black/25 p-3.5 text-xs"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-white">
+                      {user.full_name || user.store_name || `@${user.username}`}
+                    </p>
+                    <p className="truncate text-[11px] text-neutral-400">
+                      @{user.username}
+                      {user.store_name ? ` • ${user.store_name}` : ''}
+                    </p>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                      user.is_active
+                        ? 'bg-lime-400/15 text-lime-300'
+                        : 'bg-red-400/15 text-red-300'
+                    }`}
+                  >
+                    {user.is_active ? 'Aktif' : 'Nonaktif (Banned)'}
+                  </span>
+                </div>
+
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px]">
+                  <span
+                    className={`rounded-full px-2 py-0.5 font-semibold ${USER_ROLE_STYLE[user.role]}`}
+                  >
+                    {USER_ROLE_LABEL[user.role]}
+                  </span>
+                  <span className="text-neutral-500">Bergabung {formatDate(user.created_at)}</span>
+                </div>
+
+                <div className="mt-3 border-t border-white/10 pt-2.5">
+                  {renderUserActions(user)}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden overflow-x-auto md:block">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-white/10 text-[11px] font-semibold text-neutral-400">
+                  <th className="py-3 pr-4">Pengguna</th>
+                  <th className="py-3 pr-4">Peran</th>
+                  <th className="py-3 pr-4">Status</th>
+                  <th className="py-3 pr-4">Bergabung</th>
+                  <th className="py-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.06]">
+                {filteredUsers.map((user) => (
+                  <tr key={user.id} className="hover:bg-white/[0.02]">
+                    <td className="py-3 pr-4">
+                      <p className="font-semibold text-white">
+                        {user.full_name || user.store_name || `@${user.username}`}
+                      </p>
+                      <p className="text-[11px] text-neutral-400">
+                        @{user.username}
+                        {user.store_name ? ` • ${user.store_name}` : ''}
+                      </p>
+                    </td>
+                    <td className="whitespace-nowrap py-3 pr-4">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${USER_ROLE_STYLE[user.role]}`}
+                      >
+                        {USER_ROLE_LABEL[user.role]}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap py-3 pr-4">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                          user.is_active
+                            ? 'bg-lime-400/15 text-lime-300'
+                            : 'bg-red-400/15 text-red-300'
+                        }`}
+                      >
+                        {user.is_active ? 'Aktif' : 'Nonaktif (Banned)'}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap py-3 pr-4 text-neutral-400">
+                      {formatDate(user.created_at)}
+                    </td>
+                    <td className="py-3 text-right">
+                      <div className="inline-flex justify-end">{renderUserActions(user)}</div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </GlassCard>
+      )}
+    </div>
+  );
+}
+
+interface AdminSettingsTabProps {
+  settings: PlatformSettingsRow;
+  settingsError: string | null;
+  onSaved: () => void;
+  onFeedback: (feedback: ActionFeedback) => void;
+}
+
+function AdminSettingsTab({
+  settings,
+  settingsError,
+  onSaved,
+  onFeedback,
+}: AdminSettingsTabProps) {
+  const [feePercentInput, setFeePercentInput] = useState(
+    formatPercentValue(settings.platform_fee_percent)
+  );
+  const [minPayoutInput, setMinPayoutInput] = useState(String(settings.min_payout_amount));
+  const [requireReview, setRequireReview] = useState(settings.require_asset_review);
+  const [regulationTitle, setRegulationTitle] = useState(settings.regulation_title);
+  const [regulationContent, setRegulationContent] = useState(settings.regulation_content);
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    const parsedFee = parseDecimalAmount(feePercentInput);
+    if (!Number.isFinite(parsedFee) || parsedFee < 0 || parsedFee > 50) {
+      onFeedback({
+        type: 'error',
+        text: 'Persentase potongan platform harus berada antara 0% hingga 50%.',
+      });
+      return;
+    }
+
+    const parsedMinPayout = parseDecimalAmount(minPayoutInput);
+    if (!Number.isFinite(parsedMinPayout) || parsedMinPayout < 0) {
+      onFeedback({
+        type: 'error',
+        text: 'Minimal penarikan kreator harus bernilai minimal Rp 0.',
+      });
+      return;
+    }
+
+    if (regulationTitle.trim().length < 3) {
+      onFeedback({ type: 'error', text: 'Judul regulasi minimal 3 karakter.' });
+      return;
+    }
+
+    if (regulationContent.trim().length < 10) {
+      onFeedback({ type: 'error', text: 'Isi regulasi minimal 10 karakter.' });
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await updatePlatformSettings({
+        platform_fee_percent: parsedFee,
+        min_payout_amount: parsedMinPayout,
+        require_asset_review: requireReview,
+        regulation_title: regulationTitle.trim(),
+        regulation_content: regulationContent.trim(),
+      });
+      onSaved();
+      onFeedback({
+        type: 'success',
+        text: `Pengaturan disimpan. Tarif potongan aktif kini ${formatPercentValue(parsedFee)}%.`,
+      });
+    } catch (err) {
+      onFeedback({
+        type: 'error',
+        text: getErrorMessage(err, 'Gagal menyimpan pengaturan platform.'),
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {settingsError && (
+        <div className="rounded-2xl border border-red-400/35 bg-red-500/10 p-4 text-xs text-red-200">
+          {settingsError}
+        </div>
+      )}
+
+      <GlassCard className="rounded-3xl p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-4">
+          <h3 className="text-sm font-bold text-white">Pengaturan Potongan &amp; Regulasi</h3>
+          {settings.updated_at && (
+            <span className="text-[11px] text-neutral-500">
+              Diperbarui {formatDateTime(settings.updated_at)}
+            </span>
+          )}
+        </div>
+
+        <form onSubmit={(event) => void handleSave(event)} className="mt-5 space-y-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="settings-fee-percent"
+                className="mb-1.5 block text-xs font-medium text-neutral-300"
+              >
+                Persentase Potongan Platform (%)
+              </label>
+              <input
+                id="settings-fee-percent"
+                type="text"
+                inputMode="decimal"
+                required
+                value={feePercentInput}
+                onChange={(e) => setFeePercentInput(e.target.value.replace(/[^\d.,\s]/g, ''))}
+                placeholder="0 – 50"
+                disabled={saving}
+                className={INPUT_CLASS}
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="settings-min-payout"
+                className="mb-1.5 block text-xs font-medium text-neutral-300"
+              >
+                Minimal Penarikan Kreator (IDR)
+              </label>
+              <input
+                id="settings-min-payout"
+                type="text"
+                inputMode="decimal"
+                required
+                value={minPayoutInput}
+                onChange={(e) => setMinPayoutInput(e.target.value.replace(/[^\d.,\s]/g, ''))}
+                placeholder="10000"
+                disabled={saving}
+                className={INPUT_CLASS}
+              />
+            </div>
+          </div>
+
+          <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-white/10 bg-black/25 px-4 py-3">
+            <span className="text-xs font-medium text-neutral-200">
+              Wajib Moderasi Admin Sebelum Tayang
+            </span>
+            <input
+              type="checkbox"
+              checked={requireReview}
+              onChange={(e) => setRequireReview(e.target.checked)}
+              disabled={saving}
+              className="h-4 w-4 accent-amber-400"
+            />
+          </label>
+
+          <div>
+            <label
+              htmlFor="settings-reg-title"
+              className="mb-1.5 block text-xs font-medium text-neutral-300"
+            >
+              Judul Regulasi
+            </label>
+            <input
+              id="settings-reg-title"
+              type="text"
+              required
+              value={regulationTitle}
+              onChange={(e) => setRegulationTitle(e.target.value)}
+              placeholder="Regulasi & Ketentuan 3DLib."
+              disabled={saving}
+              className={INPUT_CLASS}
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="settings-reg-content"
+              className="mb-1.5 block text-xs font-medium text-neutral-300"
+            >
+              Isi Regulasi Platform
+            </label>
+            <textarea
+              id="settings-reg-content"
+              required
+              rows={6}
+              value={regulationContent}
+              onChange={(e) => setRegulationContent(e.target.value)}
+              placeholder="Tuliskan ketentuan unggah aset, potongan layanan, dan tata tertib akun..."
+              disabled={saving}
+              className={`${INPUT_CLASS} resize-y leading-relaxed`}
+            />
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-xl bg-amber-400 px-5 py-2.5 text-xs font-bold text-neutral-950 transition hover:bg-amber-300 disabled:opacity-60"
+            >
+              {saving ? 'Menyimpan...' : 'Simpan Pengaturan'}
+            </button>
+          </div>
+        </form>
+      </GlassCard>
+    </div>
+  );
+}
+
 export function AdminDashboardPage() {
   const navigate = useNavigate();
   const {
     profile,
     sessionReady,
+    platformSettings: sharedPlatformSettings,
     openAuthModal,
     refreshCatalog,
     setSelectedCategoryId,
@@ -385,9 +1316,6 @@ export function AdminDashboardPage() {
   const [showRecentlyReviewed, setShowRecentlyReviewed] = useState(false);
   const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
   const [payoutNotes, setPayoutNotes] = useState<Record<string, string>>({});
-  const [withdrawAmount, setWithdrawAmount] = useState('');
-  const [withdrawNote, setWithdrawNote] = useState('');
-  const [withdrawing, setWithdrawing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<ActionFeedback | null>(null);
   const [lightbox, setLightbox] = useState<LightboxState | null>(null);
@@ -400,8 +1328,11 @@ export function AdminDashboardPage() {
   );
   const payoutRequests = useMemo(() => admin.data?.payoutRequests ?? [], [admin.data]);
   const categories = useMemo(() => admin.data?.categories ?? [], [admin.data]);
+  const users = admin.users;
   const treasuryEntries = admin.treasuryEntries;
   const treasurySummary = admin.treasurySummary;
+  const effectiveSettings = admin.platformSettings ?? sharedPlatformSettings;
+  const activeFeePercent = Number(effectiveSettings.platform_fee_percent);
 
   const publishedByCategory = useMemo(() => {
     const map = new Map<number | 'uncategorized', AdminPublishedAsset[]>();
@@ -458,6 +1389,11 @@ export function AdminDashboardPage() {
     [payoutRequests]
   );
 
+  const activeUsersCount = useMemo(
+    () => users.filter((user) => user.is_active).length,
+    [users]
+  );
+  const bannedUsersCount = users.length - activeUsersCount;
   const uncategorizedPublished = publishedByCategory.get('uncategorized') ?? [];
 
   if (!sessionReady) {
@@ -475,7 +1411,7 @@ export function AdminDashboardPage() {
       <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-20">
         <EmptyState
           title="Masuk sebagai Admin"
-          description="Halaman moderasi hanya tersedia untuk akun admin 3DLib."
+          description="Halaman ini hanya tersedia untuk akun pengelola 3DLib."
           action={
             <>
               <button
@@ -572,7 +1508,7 @@ export function AdminDashboardPage() {
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: getErrorMessage(err, 'Gagal memublikasikan aset'),
+        text: getErrorMessage(err, 'Gagal memublikasikan aset.'),
       });
     } finally {
       setBusyId(null);
@@ -612,7 +1548,7 @@ export function AdminDashboardPage() {
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: getErrorMessage(err, 'Gagal menolak aset'),
+        text: getErrorMessage(err, 'Gagal menolak aset.'),
       });
     } finally {
       setBusyId(null);
@@ -654,51 +1590,10 @@ export function AdminDashboardPage() {
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: getErrorMessage(err, 'Gagal memproses pencairan'),
+        text: getErrorMessage(err, 'Gagal memproses pencairan.'),
       });
     } finally {
       setBusyId(null);
-    }
-  };
-
-  const handleWithdrawTreasury = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setFeedback(null);
-
-    const parsedAmount = parseDecimalAmount(withdrawAmount);
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      setFeedback({
-        type: 'error',
-        text: 'Masukkan nominal penarikan kas yang valid.',
-      });
-      return;
-    }
-
-    if (parsedAmount > treasurySummary.currentBalance) {
-      setFeedback({
-        type: 'error',
-        text: `Nominal melebihi saldo kas tersedia (${formatRupiah(treasurySummary.currentBalance)}).`,
-      });
-      return;
-    }
-
-    setWithdrawing(true);
-    try {
-      await withdrawAdminTreasury(parsedAmount, withdrawNote.trim() || undefined);
-      setWithdrawAmount('');
-      setWithdrawNote('');
-      admin.refresh();
-      setFeedback({
-        type: 'success',
-        text: `Penarikan kas sebesar ${formatRupiah(parsedAmount)} berhasil dicatat.`,
-      });
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: getErrorMessage(err, 'Gagal mencatat penarikan kas'),
-      });
-    } finally {
-      setWithdrawing(false);
     }
   };
 
@@ -707,11 +1602,18 @@ export function AdminDashboardPage() {
     navigate('/#top-selling');
   };
 
+  const tabButtonClass = (tab: AdminTab) =>
+    `rounded-xl px-4 py-2 text-xs font-semibold transition ${
+      activeTab === tab
+        ? 'bg-amber-400 text-neutral-950'
+        : 'bg-white/5 text-neutral-300 hover:bg-white/10 hover:text-white'
+    }`;
+
   return (
     <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
       <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <SectionHeading title="Moderasi Admin" className="justify-start" />
+          <SectionHeading title="Dasbor Admin" className="justify-start" />
           <div className="mt-2 flex items-center gap-2 text-xs text-neutral-400">
             <span
               className={`h-2 w-2 rounded-full ${
@@ -739,7 +1641,7 @@ export function AdminDashboardPage() {
         <StatCard
           label="Saldo Kas Admin"
           value={formatRupiah(treasurySummary.currentBalance)}
-          hint={`${formatNumber(treasurySummary.feeTransactionCount)} transaksi potongan 10%`}
+          hint={`Potongan ${formatPercentValue(activeFeePercent)}% • ${formatNumber(treasurySummary.feeTransactionCount)} transaksi`}
           accent
           loading={admin.loading && !admin.data}
         />
@@ -749,14 +1651,15 @@ export function AdminDashboardPage() {
           loading={admin.loading && !admin.data}
         />
         <StatCard
-          label="Aset Aktif"
-          value={formatNumber(publishedAssets.length)}
+          label="Pencairan Kreator"
+          value={formatNumber(payoutCounts.pending)}
+          hint={pendingPayoutTotal > 0 ? formatRupiah(pendingPayoutTotal) : undefined}
           loading={admin.loading && !admin.data}
         />
         <StatCard
-          label="Pencairan Pending"
-          value={formatNumber(payoutCounts.pending)}
-          hint={pendingPayoutTotal > 0 ? formatRupiah(pendingPayoutTotal) : undefined}
+          label="Pengguna Aktif"
+          value={`${formatNumber(activeUsersCount)} / ${formatNumber(users.length)} akun`}
+          hint={`${formatNumber(bannedUsersCount)} nonaktif`}
           loading={admin.loading && !admin.data}
         />
       </div>
@@ -801,49 +1704,23 @@ export function AdminDashboardPage() {
       )}
 
       <div className="mb-6 flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab('assets')}
-          className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
-            activeTab === 'assets'
-              ? 'bg-amber-400 text-neutral-950'
-              : 'bg-white/5 text-neutral-300 hover:bg-white/10 hover:text-white'
-          }`}
-        >
+        <button type="button" onClick={() => setActiveTab('assets')} className={tabButtonClass('assets')}>
           Moderasi Aset ({pendingAssets.length})
         </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('payouts')}
-          className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
-            activeTab === 'payouts'
-              ? 'bg-amber-400 text-neutral-950'
-              : 'bg-white/5 text-neutral-300 hover:bg-white/10 hover:text-white'
-          }`}
-        >
-          Pencairan Dana ({payoutCounts.pending + payoutCounts.approved})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('categories')}
-          className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
-            activeTab === 'categories'
-              ? 'bg-amber-400 text-neutral-950'
-              : 'bg-white/5 text-neutral-300 hover:bg-white/10 hover:text-white'
-          }`}
-        >
-          Kategori &amp; Katalog ({categories.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('treasury')}
-          className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
-            activeTab === 'treasury'
-              ? 'bg-amber-400 text-neutral-950'
-              : 'bg-white/5 text-neutral-300 hover:bg-white/10 hover:text-white'
-          }`}
-        >
+        <button type="button" onClick={() => setActiveTab('treasury')} className={tabButtonClass('treasury')}>
           Kas Admin
+        </button>
+        <button type="button" onClick={() => setActiveTab('payouts')} className={tabButtonClass('payouts')}>
+          Pencairan Kreator ({payoutCounts.pending + payoutCounts.approved})
+        </button>
+        <button type="button" onClick={() => setActiveTab('users')} className={tabButtonClass('users')}>
+          Pengguna ({users.length})
+        </button>
+        <button type="button" onClick={() => setActiveTab('settings')} className={tabButtonClass('settings')}>
+          Potongan &amp; Regulasi
+        </button>
+        <button type="button" onClick={() => setActiveTab('categories')} className={tabButtonClass('categories')}>
+          Kategori ({categories.length})
         </button>
       </div>
 
@@ -946,6 +1823,18 @@ export function AdminDashboardPage() {
         </div>
       )}
 
+      {activeTab === 'treasury' && (
+        <AdminTreasuryTab
+          entries={treasuryEntries}
+          summary={treasurySummary}
+          feePercent={activeFeePercent}
+          loading={admin.loading && !admin.data}
+          treasuryError={admin.treasuryError}
+          onRefresh={admin.refresh}
+          onFeedback={setFeedback}
+        />
+      )}
+
       {activeTab === 'payouts' && (
         <div className="space-y-4">
           <div className="flex flex-wrap gap-2">
@@ -1006,6 +1895,30 @@ export function AdminDashboardPage() {
             </div>
           )}
         </div>
+      )}
+
+      {activeTab === 'users' && (
+        <AdminUsersTab
+          users={users}
+          currentAdminId={profile.id}
+          loading={admin.loading && !admin.data}
+          usersError={admin.usersError}
+          onRefresh={admin.refresh}
+          onFeedback={setFeedback}
+        />
+      )}
+
+      {activeTab === 'settings' && (
+        <AdminSettingsTab
+          key={effectiveSettings.updated_at}
+          settings={effectiveSettings}
+          settingsError={admin.settingsError}
+          onSaved={() => {
+            admin.refresh();
+            refreshCatalog();
+          }}
+          onFeedback={setFeedback}
+        />
       )}
 
       {activeTab === 'categories' && (
@@ -1137,208 +2050,6 @@ export function AdminDashboardPage() {
               )}
             </div>
           )}
-        </div>
-      )}
-
-      {activeTab === 'treasury' && (
-        <div className="space-y-5">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <StatCard
-              label="Saldo Kas Tersedia"
-              value={formatRupiah(treasurySummary.currentBalance)}
-              hint={`Volume transaksi lunas ${formatRupiah(treasurySummary.totalGrossVolume)}`}
-              accent
-              loading={admin.loading && !admin.data}
-            />
-            <StatCard
-              label="Total Pemasukan Potongan (10%)"
-              value={formatRupiah(treasurySummary.totalFeeIncome)}
-              hint={`${formatNumber(treasurySummary.feeTransactionCount)} transaksi`}
-              loading={admin.loading && !admin.data}
-            />
-            <StatCard
-              label="Total Penarikan Kas"
-              value={formatRupiah(treasurySummary.totalWithdrawn)}
-              loading={admin.loading && !admin.data}
-            />
-          </div>
-
-          <GlassCard className="rounded-3xl p-4 sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-white">Catat Penarikan Kas</h3>
-              {treasurySummary.currentBalance > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setWithdrawAmount(String(treasurySummary.currentBalance))}
-                  className="text-xs font-medium text-amber-300 transition hover:text-amber-200 hover:underline"
-                >
-                  Tarik Semua ({formatRupiah(treasurySummary.currentBalance)})
-                </button>
-              )}
-            </div>
-
-            <form
-              onSubmit={(event) => void handleWithdrawTreasury(event)}
-              className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-12"
-            >
-              <div className="md:col-span-4">
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={withdrawAmount}
-                  onChange={(e) =>
-                    setWithdrawAmount(e.target.value.replace(/[^\d.,\s]/g, ''))
-                  }
-                  placeholder="Nominal penarikan (Rp)"
-                  aria-label="Nominal penarikan kas"
-                  disabled={withdrawing || treasurySummary.currentBalance <= 0}
-                  className="w-full rounded-xl border border-white/12 bg-[#101612] px-3.5 py-2.5 text-xs text-white placeholder-neutral-500 outline-none transition focus:border-amber-400 disabled:opacity-50"
-                />
-              </div>
-              <div className="md:col-span-5">
-                <input
-                  type="text"
-                  value={withdrawNote}
-                  onChange={(e) => setWithdrawNote(e.target.value)}
-                  placeholder="Catatan penarikan (opsional)..."
-                  aria-label="Catatan penarikan kas"
-                  disabled={withdrawing || treasurySummary.currentBalance <= 0}
-                  className="w-full rounded-xl border border-white/12 bg-[#101612] px-3.5 py-2.5 text-xs text-white placeholder-neutral-500 outline-none transition focus:border-amber-400 disabled:opacity-50"
-                />
-              </div>
-              <div className="md:col-span-3">
-                <button
-                  type="submit"
-                  disabled={withdrawing || treasurySummary.currentBalance <= 0}
-                  className="w-full rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-bold text-neutral-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {withdrawing ? 'Mencatat...' : 'Catat Penarikan'}
-                </button>
-              </div>
-            </form>
-          </GlassCard>
-
-          <GlassCard className="rounded-3xl p-4 sm:p-6">
-            <h3 className="text-sm font-bold text-white">
-              Riwayat Kas Admin ({formatNumber(treasuryEntries.length)})
-            </h3>
-
-            {admin.loading && !admin.data ? (
-              <div className="mt-4 h-40 animate-pulse rounded-2xl bg-white/5" />
-            ) : treasuryEntries.length === 0 ? (
-              <div className="mt-4">
-                <EmptyState
-                  className="max-w-none border-dashed bg-black/20 p-6 shadow-none"
-                  title="Belum Ada Mutasi Kas"
-                  description="Potongan layanan 10% dari setiap transaksi lunas akan tercatat otomatis di sini."
-                />
-              </div>
-            ) : (
-              <>
-                <div className="mt-4 space-y-3 md:hidden">
-                  {treasuryEntries.map((entry) => {
-                    const amountValue = Number(entry.amount);
-                    const grossValue = Number(entry.gross_sale_amount);
-                    const isPositive = amountValue >= 0;
-                    const orderCode = entry.orders?.order_code;
-                    return (
-                      <div
-                        key={entry.id}
-                        className="rounded-2xl border border-white/10 bg-black/25 p-3.5 text-xs"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${TREASURY_ENTRY_STYLE[entry.entry_type]}`}
-                          >
-                            {TREASURY_ENTRY_LABEL[entry.entry_type]}
-                          </span>
-                          <span className="text-[11px] text-neutral-500">
-                            {formatDateTime(entry.created_at)}
-                          </span>
-                        </div>
-                        <p className="mt-2 break-words text-neutral-200">
-                          {entry.description || TREASURY_ENTRY_LABEL[entry.entry_type]}
-                        </p>
-                        {orderCode && (
-                          <p className="mt-1 font-mono text-[11px] text-neutral-400">
-                            {orderCode}
-                          </p>
-                        )}
-                        <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/10 pt-2.5">
-                          <span className="text-[11px] text-neutral-400">
-                            Transaksi: {grossValue > 0 ? formatRupiah(grossValue) : '—'}
-                          </span>
-                          <span
-                            className={`font-bold ${
-                              isPositive ? 'text-lime-300' : 'text-red-300'
-                            }`}
-                          >
-                            {formatSignedRupiah(amountValue)}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="mt-4 hidden overflow-x-auto md:block">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-white/10 text-[11px] font-semibold text-neutral-400">
-                        <th className="py-3 pr-4">Tanggal</th>
-                        <th className="py-3 pr-4">Jenis</th>
-                        <th className="py-3 pr-4">Keterangan</th>
-                        <th className="py-3 pr-4 text-right">Nilai Transaksi</th>
-                        <th className="py-3 text-right">Jumlah Kas</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/[0.06]">
-                      {treasuryEntries.map((entry) => {
-                        const amountValue = Number(entry.amount);
-                        const grossValue = Number(entry.gross_sale_amount);
-                        const isPositive = amountValue >= 0;
-                        const orderCode = entry.orders?.order_code;
-                        return (
-                          <tr key={entry.id} className="hover:bg-white/[0.02]">
-                            <td className="whitespace-nowrap py-3 pr-4 text-neutral-400">
-                              {formatDateTime(entry.created_at)}
-                            </td>
-                            <td className="whitespace-nowrap py-3 pr-4">
-                              <span
-                                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${TREASURY_ENTRY_STYLE[entry.entry_type]}`}
-                              >
-                                {TREASURY_ENTRY_LABEL[entry.entry_type]}
-                              </span>
-                            </td>
-                            <td className="max-w-sm py-3 pr-4 text-neutral-200">
-                              <p className="break-words">
-                                {entry.description || TREASURY_ENTRY_LABEL[entry.entry_type]}
-                              </p>
-                              {orderCode && (
-                                <p className="mt-0.5 font-mono text-[11px] text-neutral-500">
-                                  {orderCode}
-                                </p>
-                              )}
-                            </td>
-                            <td className="whitespace-nowrap py-3 pr-4 text-right text-neutral-300">
-                              {grossValue > 0 ? formatRupiah(grossValue) : '—'}
-                            </td>
-                            <td
-                              className={`whitespace-nowrap py-3 text-right font-semibold ${
-                                isPositive ? 'text-lime-300' : 'text-red-300'
-                              }`}
-                            >
-                              {formatSignedRupiah(amountValue)}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-          </GlassCard>
         </div>
       )}
 

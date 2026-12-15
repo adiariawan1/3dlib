@@ -259,6 +259,17 @@ export function formatAuthError(err: unknown): FormattedAuthError {
   }
 
   if (
+    lowerCode === 'user_banned' ||
+    /user is banned|banned|telah dinonaktifkan oleh pengelola/i.test(rawMessage)
+  ) {
+    return {
+      message: 'Akun Anda telah dinonaktifkan oleh pengelola.',
+      isRateLimited: false,
+      providerDisabled: false,
+    };
+  }
+
+  if (
     lowerCode === 'email_not_confirmed' ||
     lowerMessage.includes('email not confirmed')
   ) {
@@ -360,6 +371,20 @@ export async function loginUser(email: string, password: string) {
   });
 
   if (error) throw error;
+
+  if (data.user) {
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('is_active')
+      .eq('id', data.user.id)
+      .maybeSingle();
+
+    if (profile && profile.is_active === false) {
+      await supabase.auth.signOut();
+      throw new Error('Akun Anda telah dinonaktifkan oleh pengelola.');
+    }
+  }
+
   return data;
 }
 

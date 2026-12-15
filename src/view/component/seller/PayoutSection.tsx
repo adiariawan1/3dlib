@@ -19,17 +19,41 @@ interface PayoutSectionProps {
   balance: SellerBalanceSummary | null;
   payouts: PayoutRequestRow[];
   loading: boolean;
+  minPayoutAmount?: number;
   onRequested: () => void;
 }
 
 const inputClass =
   'w-full rounded-xl border border-white/15 bg-black/30 px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-lime-400';
 
+const DECIMAL_AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/;
+
+function sanitizeDecimalAmountInput(raw: string): string {
+  const normalized = raw.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+  const dotIndex = normalized.indexOf('.');
+  if (dotIndex === -1) return normalized;
+  const intPart = normalized.slice(0, dotIndex) || '0';
+  const decPart = normalized
+    .slice(dotIndex + 1)
+    .replace(/\./g, '')
+    .slice(0, 2);
+  return `${intPart}.${decPart}`;
+}
+
+function parseDecimalAmount(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed === '' || !DECIMAL_AMOUNT_PATTERN.test(trimmed)) return null;
+  const value = Number(trimmed);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  return Math.round(value * 100) / 100;
+}
+
 export function PayoutSection({
   sellerId,
   balance,
   payouts,
   loading,
+  minPayoutAmount = MIN_PAYOUT_AMOUNT,
   onRequested,
 }: PayoutSectionProps) {
   const [amount, setAmount] = useState('');
@@ -40,16 +64,21 @@ export function PayoutSection({
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const available = balance?.availableBalance ?? 0;
+  const effectiveMinPayout = Math.max(0, Number(minPayoutAmount));
+  const canWithdraw = available > 0 && available >= effectiveMinPayout;
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFeedback(null);
 
-    const parsedAmount = Number(amount);
-    if (!Number.isFinite(parsedAmount) || parsedAmount < MIN_PAYOUT_AMOUNT) {
+    const parsedAmount = parseDecimalAmount(amount);
+    if (parsedAmount === null || parsedAmount < effectiveMinPayout) {
       setFeedback({
         type: 'error',
-        text: `Minimal pencairan dana adalah ${formatRupiah(MIN_PAYOUT_AMOUNT)}.`,
+        text:
+          effectiveMinPayout > 0
+            ? `Minimal pencairan dana adalah ${formatRupiah(effectiveMinPayout)}.`
+            : 'Nominal pencairan dana harus lebih dari 0.',
       });
       return;
     }
@@ -115,7 +144,7 @@ export function PayoutSection({
         <GlassCard className="rounded-[28px] p-6 xl:col-span-5">
           <h2 className="text-lg font-bold text-white">Ajukan Tarik Saldo</h2>
           <p className="mt-1 text-xs text-neutral-400">
-            Minimal penarikan {formatRupiah(MIN_PAYOUT_AMOUNT)}. Saldo otomatis diperbarui setelah pencairan selesai diproses.
+            Minimal penarikan {formatRupiah(effectiveMinPayout)}. Saldo otomatis diperbarui setelah pencairan selesai diproses.
           </p>
 
           {feedback && (
@@ -134,10 +163,10 @@ export function PayoutSection({
             <div>
               <div className="mb-1.5 flex items-center justify-between text-xs">
                 <label className="font-medium text-neutral-300">Nominal Pencairan (IDR)</label>
-                {available >= MIN_PAYOUT_AMOUNT && (
+                {canWithdraw && (
                   <button
                     type="button"
-                    onClick={() => setAmount(String(available))}
+                    onClick={() => setAmount(sanitizeDecimalAmountInput(String(available)))}
                     className="text-lime-300 hover:underline"
                   >
                     Tarik Semua
@@ -145,14 +174,14 @@ export function PayoutSection({
                 )}
               </div>
               <input
-                type="number"
+                type="text"
+                inputMode="decimal"
                 required
-                min={MIN_PAYOUT_AMOUNT}
-                max={available > 0 ? available : undefined}
+                autoComplete="off"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder={`Minimal ${MIN_PAYOUT_AMOUNT.toLocaleString('id-ID')}`}
-                disabled={available < MIN_PAYOUT_AMOUNT}
+                onChange={(e) => setAmount(sanitizeDecimalAmountInput(e.target.value))}
+                placeholder={`Minimal ${formatRupiah(effectiveMinPayout)}`}
+                disabled={!canWithdraw}
                 className={inputClass}
               />
             </div>
@@ -167,7 +196,7 @@ export function PayoutSection({
                 value={bankName}
                 onChange={(e) => setBankName(e.target.value)}
                 placeholder="Contoh: BCA, Mandiri, BNI, GoPay"
-                disabled={available < MIN_PAYOUT_AMOUNT}
+                disabled={!canWithdraw}
                 className={inputClass}
               />
             </div>
@@ -182,7 +211,7 @@ export function PayoutSection({
                 value={accountNumber}
                 onChange={(e) => setAccountNumber(e.target.value)}
                 placeholder="Masukkan nomor rekening tujuan"
-                disabled={available < MIN_PAYOUT_AMOUNT}
+                disabled={!canWithdraw}
                 className={inputClass}
               />
             </div>
@@ -197,17 +226,17 @@ export function PayoutSection({
                 value={accountHolder}
                 onChange={(e) => setAccountHolder(e.target.value)}
                 placeholder="Sesuai buku tabungan"
-                disabled={available < MIN_PAYOUT_AMOUNT}
+                disabled={!canWithdraw}
                 className={inputClass}
               />
             </div>
 
             <button
               type="submit"
-              disabled={submitting || available < MIN_PAYOUT_AMOUNT}
+              disabled={submitting || !canWithdraw}
               className="w-full rounded-xl bg-lime-400 py-3 text-sm font-bold text-neutral-950 transition hover:bg-lime-300 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {available < MIN_PAYOUT_AMOUNT
+              {!canWithdraw
                 ? 'Saldo Belum Mencukupi'
                 : submitting
                   ? 'Mengirim Pengajuan...'

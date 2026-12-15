@@ -469,9 +469,13 @@ export interface Database {
           id: string;
           order_id: string | null;
           order_item_id: string | null;
+          order_code: string | null;
           entry_type: PlatformTreasuryEntryType;
           gross_sale_amount: number;
           amount: number;
+          bank_name: string | null;
+          account_number: string | null;
+          account_holder: string | null;
           description: string | null;
           created_by: string | null;
           created_at: string;
@@ -480,9 +484,13 @@ export interface Database {
           id?: string;
           order_id?: string | null;
           order_item_id?: string | null;
+          order_code?: string | null;
           entry_type: PlatformTreasuryEntryType;
           gross_sale_amount?: number;
           amount: number;
+          bank_name?: string | null;
+          account_number?: string | null;
+          account_holder?: string | null;
           description?: string | null;
           created_by?: string | null;
           created_at?: string;
@@ -491,9 +499,13 @@ export interface Database {
           id?: string;
           order_id?: string | null;
           order_item_id?: string | null;
+          order_code?: string | null;
           entry_type?: PlatformTreasuryEntryType;
           gross_sale_amount?: number;
           amount?: number;
+          bank_name?: string | null;
+          account_number?: string | null;
+          account_holder?: string | null;
           description?: string | null;
           created_by?: string | null;
           created_at?: string;
@@ -522,6 +534,47 @@ export interface Database {
           },
         ];
       };
+      platform_settings: {
+        Row: {
+          id: number;
+          platform_fee_percent: number;
+          min_payout_amount: number;
+          require_asset_review: boolean;
+          regulation_title: string;
+          regulation_content: string;
+          updated_by: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          id?: number;
+          platform_fee_percent?: number;
+          min_payout_amount?: number;
+          require_asset_review?: boolean;
+          regulation_title?: string;
+          regulation_content?: string;
+          updated_by?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          id?: number;
+          platform_fee_percent?: number;
+          min_payout_amount?: number;
+          require_asset_review?: boolean;
+          regulation_title?: string;
+          regulation_content?: string;
+          updated_by?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'platform_settings_updated_by_fkey';
+            columns: ['updated_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
     };
     Views: {
       asset_rating_summary: {
@@ -537,6 +590,19 @@ export interface Database {
       activate_seller_studio: {
         Args: {
           p_store_name: string;
+        };
+        Returns: Database['public']['Tables']['profiles']['Row'];
+      };
+      admin_delete_user: {
+        Args: {
+          p_user_id: string;
+        };
+        Returns: undefined;
+      };
+      admin_set_user_active: {
+        Args: {
+          p_user_id: string;
+          p_is_active: boolean;
         };
         Returns: Database['public']['Tables']['profiles']['Row'];
       };
@@ -556,6 +622,9 @@ export interface Database {
       withdraw_admin_treasury: {
         Args: {
           p_amount: number;
+          p_bank_name?: string;
+          p_account_number?: string;
+          p_account_holder?: string;
           p_note?: string;
         };
         Returns: Database['public']['Tables']['platform_treasury']['Row'];
@@ -586,4 +655,5 @@ export type PayoutRequestRow = Database['public']['Tables']['payout_requests']['
 export type SellerLedgerRow = Database['public']['Tables']['seller_ledgers']['Row'];
 export type AssetReviewRow = Database['public']['Tables']['asset_reviews']['Row'];
 export type PlatformTreasuryRow = Database['public']['Tables']['platform_treasury']['Row'];
+export type PlatformSettingsRow = Database['public']['Tables']['platform_settings']['Row'];
 export type AssetRatingSummaryRow = Database['public']['Views']['asset_rating_summary']['Row'];

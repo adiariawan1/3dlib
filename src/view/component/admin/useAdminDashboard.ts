@@ -3,7 +3,9 @@ import {
   computeAdminTreasurySummary,
   fetchAdminTreasuryEntries,
   fetchAllPayoutRequests,
+  fetchAllUsers,
   fetchPendingAssets,
+  fetchPlatformSettings,
   type AdminTreasurySummary,
 } from '../../../lib/api/admin.api';
 import {
@@ -12,7 +14,11 @@ import {
 } from '../../../lib/api/assets.api';
 import { getErrorMessage } from '../../../lib/format';
 import { supabase } from '../../../lib/supabase/client';
-import type { CategoryRow } from '../../../types/database.types';
+import type {
+  CategoryRow,
+  PlatformSettingsRow,
+  ProfileRow,
+} from '../../../types/database.types';
 
 async function fetchRecentlyReviewedAssets() {
   const { data, error } = await supabase
@@ -44,12 +50,22 @@ export interface AdminDashboardData {
   payoutRequests: AdminPayoutRequest[];
   categories: CategoryRow[];
   treasuryEntries: AdminTreasuryEntry[];
+  treasuryError: string | null;
+  platformSettings: PlatformSettingsRow | null;
+  settingsError: string | null;
+  users: ProfileRow[];
+  usersError: string | null;
 }
 
 export interface AdminDashboardState {
   data: AdminDashboardData | null;
   treasuryEntries: AdminTreasuryEntry[];
   treasurySummary: AdminTreasurySummary;
+  treasuryError: string | null;
+  platformSettings: PlatformSettingsRow | null;
+  settingsError: string | null;
+  users: ProfileRow[];
+  usersError: string | null;
   loading: boolean;
   error: string | null;
   realtimeConnected: boolean;
@@ -64,6 +80,51 @@ interface InternalState {
   error: string | null;
 }
 
+async function loadTreasurySafe(): Promise<{
+  entries: AdminTreasuryEntry[];
+  error: string | null;
+}> {
+  try {
+    const entries = await fetchAdminTreasuryEntries();
+    return { entries: entries ?? [], error: null };
+  } catch (err) {
+    return {
+      entries: [],
+      error: getErrorMessage(err, 'Data kas admin belum dapat dimuat saat ini.'),
+    };
+  }
+}
+
+async function loadPlatformSettingsSafe(): Promise<{
+  settings: PlatformSettingsRow | null;
+  error: string | null;
+}> {
+  try {
+    const settings = await fetchPlatformSettings();
+    return { settings, error: null };
+  } catch (err) {
+    return {
+      settings: null,
+      error: getErrorMessage(err, 'Pengaturan potongan dan regulasi belum dapat dimuat.'),
+    };
+  }
+}
+
+async function loadUsersSafe(): Promise<{
+  users: ProfileRow[];
+  error: string | null;
+}> {
+  try {
+    const users = await fetchAllUsers();
+    return { users: users ?? [], error: null };
+  } catch (err) {
+    return {
+      users: [],
+      error: getErrorMessage(err, 'Daftar pengguna belum dapat dimuat saat ini.'),
+    };
+  }
+}
+
 async function loadAdminDashboard(): Promise<AdminDashboardData> {
   const [
     pendingAssets,
@@ -71,14 +132,18 @@ async function loadAdminDashboard(): Promise<AdminDashboardData> {
     payoutRequests,
     categories,
     recentlyReviewedAssets,
-    treasuryEntries,
+    treasuryResult,
+    settingsResult,
+    usersResult,
   ] = await Promise.all([
     fetchPendingAssets(),
     fetchApprovedAssets(),
     fetchAllPayoutRequests(),
     fetchCategories(),
     fetchRecentlyReviewedAssets(),
-    fetchAdminTreasuryEntries().catch(() => [] as AdminTreasuryEntry[]),
+    loadTreasurySafe(),
+    loadPlatformSettingsSafe(),
+    loadUsersSafe(),
   ]);
 
   return {
@@ -87,15 +152,22 @@ async function loadAdminDashboard(): Promise<AdminDashboardData> {
     recentlyReviewedAssets,
     payoutRequests: payoutRequests ?? [],
     categories: categories ?? [],
-    treasuryEntries: treasuryEntries ?? [],
+    treasuryEntries: treasuryResult.entries,
+    treasuryError: treasuryResult.error,
+    platformSettings: settingsResult.settings,
+    settingsError: settingsResult.error,
+    users: usersResult.users,
+    usersError: usersResult.error,
   };
 }
 
 const REALTIME_TABLE_LABELS: Record<string, string> = {
   assets: 'Aset 3D',
-  payout_requests: 'Pencairan Dana',
+  payout_requests: 'Pencairan Kreator',
   categories: 'Kategori',
   platform_treasury: 'Kas Admin',
+  platform_settings: 'Potongan & Regulasi',
+  profiles: 'Pengguna',
 };
 
 export function useAdminDashboard(adminId: string | null): AdminDashboardState {
@@ -126,7 +198,7 @@ export function useAdminDashboard(adminId: string | null): AdminDashboardState {
           setState((prev) => ({
             key: requestKey,
             data: prev.key.startsWith(`${adminId}|`) ? prev.data : null,
-            error: getErrorMessage(err, 'Gagal memuat data dasbor moderasi admin'),
+            error: getErrorMessage(err, 'Gagal memuat data dasbor admin.'),
           }));
         }
       });
@@ -155,7 +227,7 @@ export function useAdminDashboard(adminId: string | null): AdminDashboardState {
     };
 
     const channel = supabase
-      .channel(`admin-moderation-live-${adminId}`)
+      .channel(`admin-control-center-live-${adminId}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'assets' },
@@ -175,6 +247,16 @@ export function useAdminDashboard(adminId: string | null): AdminDashboardState {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'platform_treasury' },
         () => scheduleRefresh('platform_treasury')
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'platform_settings' },
+        () => scheduleRefresh('platform_settings')
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'profiles' },
+        () => scheduleRefresh('profiles')
       )
       .subscribe((status) => {
         if (!cancelled) {
@@ -198,6 +280,7 @@ export function useAdminDashboard(adminId: string | null): AdminDashboardState {
     () => computeAdminTreasurySummary(treasuryEntries),
     [treasuryEntries]
   );
+  const users = useMemo(() => data?.users ?? [], [data]);
 
   const refresh = useCallback(() => {
     setVersion((current) => current + 1);
@@ -207,6 +290,11 @@ export function useAdminDashboard(adminId: string | null): AdminDashboardState {
     data,
     treasuryEntries,
     treasurySummary,
+    treasuryError: data?.treasuryError ?? null,
+    platformSettings: data?.platformSettings ?? null,
+    settingsError: data?.settingsError ?? null,
+    users,
+    usersError: data?.usersError ?? null,
     loading: adminId !== null && state.key !== requestKey,
     error: belongsToAdmin ? state.error : null,
     realtimeConnected: adminId !== null && realtimeConnected,

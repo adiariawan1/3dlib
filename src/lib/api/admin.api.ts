@@ -1,9 +1,12 @@
 import { supabase } from '../supabase/client';
 import type {
   AssetRow,
+  Database,
   PayoutRequestRow,
   PayoutStatus,
+  PlatformSettingsRow,
   PlatformTreasuryRow,
+  ProfileRow,
 } from '../../types/database.types';
 
 export interface ReviewAssetInput {
@@ -28,8 +31,40 @@ export interface AdminTreasurySummary {
   feeTransactionCount: number;
 }
 
+export interface WithdrawAdminTreasuryInput {
+  amount: number;
+  bankName: string;
+  accountNumber: string;
+  accountHolder: string;
+  note?: string;
+}
+
+export interface UpdatePlatformSettingsInput {
+  platform_fee_percent?: number;
+  min_payout_amount?: number;
+  require_asset_review?: boolean;
+  regulation_title?: string;
+  regulation_content?: string;
+}
+
+type PlatformSettingsUpdatePayload = Database['public']['Tables']['platform_settings']['Update'];
+
+export const DEFAULT_PLATFORM_SETTINGS: PlatformSettingsRow = {
+  id: 1,
+  platform_fee_percent: 10,
+  min_payout_amount: 10000,
+  require_asset_review: true,
+  regulation_title: 'Regulasi & Ketentuan 3DLib.',
+  regulation_content:
+    '1. Seluruh aset 3D yang diunggah wajib merupakan karya asli kreator dan bebas pelanggaran hak cipta.\n2. Potongan layanan platform dikenakan otomatis pada setiap transaksi penjualan yang lunas sesuai persentase aktif.\n3. Akun yang melanggar ketentuan dapat dinonaktifkan atau dihapus oleh pengelola.',
+  updated_by: null,
+  updated_at: '',
+};
+
 const MAX_REJECTION_REASON_LENGTH = 1000;
 const MAX_ADMIN_NOTE_LENGTH = 500;
+const MAX_REGULATION_TITLE_LENGTH = 120;
+const MAX_REGULATION_CONTENT_LENGTH = 8000;
 const ALLOWED_PAYOUT_DECISIONS: Extract<
   PayoutStatus,
   'approved' | 'transferred' | 'rejected'
@@ -55,12 +90,12 @@ async function requireAdminUserId(expectedAdminId?: string): Promise<string> {
 
   const { data: profile, error: profileError } = await supabase
     .from('profiles')
-    .select('role')
+    .select('role, is_active')
     .eq('id', user.id)
     .single();
 
-  if (profileError || profile.role !== 'admin') {
-    throw new Error('Aksi ini hanya diperbolehkan untuk admin.');
+  if (profileError || profile.role !== 'admin' || profile.is_active === false) {
+    throw new Error('Aksi ini hanya diperbolehkan untuk admin aktif.');
   }
 
   return user.id;
@@ -196,19 +231,43 @@ export async function processPayoutRequest(
   return data;
 }
 
-export async function fetchAdminTreasuryEntries() {
+export async function fetchAdminTreasuryEntries(): Promise<PlatformTreasuryRow[]> {
   const { data, error } = await supabase
     .from('platform_treasury')
-    .select(`
-      *,
-      orders ( order_code )
-    `)
+    .select('*')
     .order('created_at', { ascending: false });
 
   if (error) {
     throw new Error('Gagal memuat riwayat kas admin.');
   }
-  return data;
+
+  const rows = data ?? [];
+  const missingOrderIds = Array.from(
+    new Set(
+      rows
+        .filter((row) => !row.order_code && typeof row.order_id === 'string')
+        .map((row) => row.order_id as string)
+    )
+  );
+
+  if (missingOrderIds.length === 0) {
+    return rows;
+  }
+
+  const { data: ordersData } = await supabase
+    .from('orders')
+    .select('id, order_code')
+    .in('id', missingOrderIds);
+
+  if (!ordersData || ordersData.length === 0) {
+    return rows;
+  }
+
+  const codeById = new Map(ordersData.map((order) => [order.id, order.order_code]));
+  return rows.map((row) => ({
+    ...row,
+    order_code: row.order_code ?? (row.order_id ? (codeById.get(row.order_id) ?? null) : null),
+  }));
 }
 
 export function computeAdminTreasurySummary(
@@ -245,25 +304,42 @@ export function computeAdminTreasurySummary(
 }
 
 export async function withdrawAdminTreasury(
-  amount: number,
-  note?: string
+  input: WithdrawAdminTreasuryInput
 ): Promise<PlatformTreasuryRow> {
   await requireAdminUserId();
 
-  if (!Number.isFinite(amount) || amount <= 0) {
+  if (!Number.isFinite(input.amount) || input.amount <= 0) {
     throw new Error('Nominal penarikan kas harus lebih besar dari nol.');
   }
 
-  const cleanAmount = roundCurrency(amount);
+  const cleanAmount = roundCurrency(input.amount);
   if (cleanAmount <= 0) {
     throw new Error('Nominal penarikan kas harus lebih besar dari nol.');
   }
 
-  const cleanNote = note?.trim().slice(0, MAX_ADMIN_NOTE_LENGTH) || undefined;
-  const { data, error } = await supabase.rpc(
-    'withdraw_admin_treasury',
-    cleanNote ? { p_amount: cleanAmount, p_note: cleanNote } : { p_amount: cleanAmount }
-  );
+  const bankName = input.bankName.trim();
+  const accountNumber = input.accountNumber.trim();
+  const accountHolder = input.accountHolder.trim();
+
+  if (bankName.length < 2 || bankName.length > 80) {
+    throw new Error('Nama bank atau e-wallet wajib diisi (2–80 karakter).');
+  }
+  if (accountNumber.length < 4 || accountNumber.length > 40) {
+    throw new Error('Nomor rekening atau akun tujuan wajib diisi (4–40 karakter).');
+  }
+  if (accountHolder.length < 2 || accountHolder.length > 100) {
+    throw new Error('Nama pemilik rekening wajib diisi (2–100 karakter).');
+  }
+
+  const cleanNote = input.note?.trim().slice(0, MAX_ADMIN_NOTE_LENGTH) || undefined;
+
+  const { data, error } = await supabase.rpc('withdraw_admin_treasury', {
+    p_amount: cleanAmount,
+    p_bank_name: bankName,
+    p_account_number: accountNumber,
+    p_account_holder: accountHolder,
+    ...(cleanNote ? { p_note: cleanNote } : {}),
+  });
 
   if (error) {
     const msg = error.message.toLowerCase();
@@ -277,4 +353,165 @@ export async function withdrawAdminTreasury(
   }
 
   return data;
+}
+
+export async function fetchPlatformSettings(): Promise<PlatformSettingsRow> {
+  const { data, error } = await supabase
+    .from('platform_settings')
+    .select('*')
+    .eq('id', 1)
+    .maybeSingle();
+
+  if (error || !data) {
+    return DEFAULT_PLATFORM_SETTINGS;
+  }
+
+  return {
+    ...data,
+    platform_fee_percent: Number(data.platform_fee_percent),
+    min_payout_amount: Number(data.min_payout_amount),
+  };
+}
+
+export async function updatePlatformSettings(
+  updates: UpdatePlatformSettingsInput
+): Promise<PlatformSettingsRow> {
+  const verifiedAdminId = await requireAdminUserId();
+  const payload: PlatformSettingsUpdatePayload = {
+    updated_by: verifiedAdminId,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (updates.platform_fee_percent !== undefined) {
+    if (
+      !Number.isFinite(updates.platform_fee_percent) ||
+      updates.platform_fee_percent < 0 ||
+      updates.platform_fee_percent > 50
+    ) {
+      throw new Error('Persentase potongan platform harus berada di antara 0% hingga 50%.');
+    }
+    payload.platform_fee_percent = roundCurrency(updates.platform_fee_percent);
+  }
+
+  if (updates.min_payout_amount !== undefined) {
+    if (!Number.isFinite(updates.min_payout_amount) || updates.min_payout_amount < 0) {
+      throw new Error('Minimal penarikan kreator harus bernilai minimal 0.');
+    }
+    payload.min_payout_amount = roundCurrency(updates.min_payout_amount);
+  }
+
+  if (updates.require_asset_review !== undefined) {
+    payload.require_asset_review = Boolean(updates.require_asset_review);
+  }
+
+  if (updates.regulation_title !== undefined) {
+    const cleanTitle = updates.regulation_title.trim();
+    if (cleanTitle.length < 3 || cleanTitle.length > MAX_REGULATION_TITLE_LENGTH) {
+      throw new Error(
+        `Judul regulasi harus terdiri dari 3 hingga ${MAX_REGULATION_TITLE_LENGTH} karakter.`
+      );
+    }
+    payload.regulation_title = cleanTitle;
+  }
+
+  if (updates.regulation_content !== undefined) {
+    const cleanContent = updates.regulation_content.trim();
+    if (cleanContent.length < 10 || cleanContent.length > MAX_REGULATION_CONTENT_LENGTH) {
+      throw new Error(
+        `Isi regulasi harus terdiri dari 10 hingga ${MAX_REGULATION_CONTENT_LENGTH} karakter.`
+      );
+    }
+    payload.regulation_content = cleanContent;
+  }
+
+  const { data, error } = await supabase
+    .from('platform_settings')
+    .update(payload)
+    .eq('id', 1)
+    .select()
+    .single();
+
+  if (error) {
+    throw new Error('Gagal menyimpan pengaturan platform. Silakan coba lagi.');
+  }
+
+  return {
+    ...data,
+    platform_fee_percent: Number(data.platform_fee_percent),
+    min_payout_amount: Number(data.min_payout_amount),
+  };
+}
+
+export async function fetchAllUsers(): Promise<ProfileRow[]> {
+  await requireAdminUserId();
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    throw new Error('Gagal memuat daftar pengguna.');
+  }
+  return data;
+}
+
+export async function setUserActiveStatus(
+  userId: string,
+  isActive: boolean
+): Promise<ProfileRow> {
+  const adminId = await requireAdminUserId();
+  const cleanUserId = userId.trim();
+
+  if (!cleanUserId) {
+    throw new Error('Akun pengguna tidak valid.');
+  }
+  if (cleanUserId === adminId) {
+    throw new Error('Anda tidak dapat menonaktifkan akun Anda sendiri.');
+  }
+
+  const { data, error } = await supabase.rpc('admin_set_user_active', {
+    p_user_id: cleanUserId,
+    p_is_active: Boolean(isActive),
+  });
+
+  if (error) {
+    const msg = error.message.toLowerCase();
+    if (msg.includes('admin') && (msg.includes('sendiri') || msg.includes('lain'))) {
+      throw new Error('Akun pengelola tidak dapat dinonaktifkan.');
+    }
+    if (error.code === 'PGRST202' || msg.includes('admin_set_user_active')) {
+      throw new Error('Layanan pengelolaan status akun sedang tidak tersedia.');
+    }
+    throw new Error('Gagal memperbarui status akun pengguna. Silakan coba lagi.');
+  }
+
+  return data;
+}
+
+export async function deleteUserAccount(userId: string): Promise<void> {
+  const adminId = await requireAdminUserId();
+  const cleanUserId = userId.trim();
+
+  if (!cleanUserId) {
+    throw new Error('Akun pengguna tidak valid.');
+  }
+  if (cleanUserId === adminId) {
+    throw new Error('Anda tidak dapat menghapus akun Anda sendiri.');
+  }
+
+  const { error } = await supabase.rpc('admin_delete_user', {
+    p_user_id: cleanUserId,
+  });
+
+  if (error) {
+    const msg = error.message.toLowerCase();
+    if (msg.includes('admin') && (msg.includes('sendiri') || msg.includes('lain'))) {
+      throw new Error('Akun pengelola tidak dapat dihapus.');
+    }
+    if (error.code === 'PGRST202' || msg.includes('admin_delete_user')) {
+      throw new Error('Layanan penghapusan akun sedang tidak tersedia.');
+    }
+    throw new Error('Gagal menghapus akun pengguna. Silakan coba lagi.');
+  }
 }

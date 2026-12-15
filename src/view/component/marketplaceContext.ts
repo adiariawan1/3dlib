@@ -1,12 +1,20 @@
 import { createContext, useContext } from 'react';
-import type { CategoryRow, ProfileRow } from '../../types/database.types';
+import { DEFAULT_PLATFORM_SETTINGS } from '../../lib/api/admin.api';
+import type {
+  CategoryRow,
+  PlatformSettingsRow,
+  ProfileRow,
+} from '../../types/database.types';
 import type { MarketplaceAssetItem, WorkspaceTab } from './types';
+
+export { DEFAULT_PLATFORM_SETTINGS };
 
 export interface MarketplaceContextValue {
   profile: ProfileRow | null;
   sessionReady: boolean;
   refreshProfile: () => Promise<void>;
   logout: () => Promise<void>;
+  platformSettings: PlatformSettingsRow;
   categories: CategoryRow[];
   assets: MarketplaceAssetItem[];
   loadingAssets: boolean;

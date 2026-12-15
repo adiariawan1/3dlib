@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { activateSellerStudio, formatAuthError } from '../../lib/auth/auth.service';
+import { formatRupiah } from '../../lib/format';
 import { isStudioSection, STUDIO_SECTIONS } from '../component/constants';
 import { EmptyState } from '../component/EmptyState';
 import { GlassCard } from '../component/GlassCard';
@@ -24,17 +25,19 @@ export function SellerDashboardPage() {
     categories,
     refreshCatalog,
     openAuthModal,
+    platformSettings,
   } = useMarketplace();
 
   const [studioNameInput, setStudioNameInput] = useState('');
   const [activatingStudio, setActivatingStudio] = useState(false);
   const [activationError, setActivationError] = useState<string | null>(null);
+  const [regulationOpen, setRegulationOpen] = useState(false);
 
   const activeSection: SellerStudioSection = isStudioSection(sectionParam)
     ? sectionParam
     : 'overview';
 
-  const canAccessStudio = profile?.role === 'seller' || profile?.role === 'admin';
+  const canAccessStudio = profile?.role === 'seller';
   const studio = useSellerStudio(canAccessStudio && profile ? profile.id : null);
 
   const handleActivateStudio = async (e: FormEvent<HTMLFormElement>) => {
@@ -96,6 +99,25 @@ export function SellerDashboardPage() {
     );
   }
 
+  if (profile.role === 'admin') {
+    return (
+      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-20">
+        <EmptyState
+          title="Khusus Akun Kreator"
+          description="Akun Admin mengelola platform melalui Dasbor Admin."
+          action={
+            <Link
+              to="/admin"
+              className="rounded-xl bg-amber-400 px-6 py-2.5 text-xs font-bold text-neutral-950 transition hover:bg-amber-300"
+            >
+              Buka Dasbor Admin
+            </Link>
+          }
+        />
+      </section>
+    );
+  }
+
   if (!canAccessStudio) {
     return (
       <section className="mx-auto max-w-md px-4 py-16 sm:px-6 sm:py-20">
@@ -148,12 +170,16 @@ export function SellerDashboardPage() {
     );
   }
 
-  const isAdmin = profile.role === 'admin';
   const assets = studio.data?.assets ?? [];
   const ledgers = studio.data?.ledgers ?? [];
   const payouts = studio.data?.payouts ?? [];
   const pendingReviewCount = assets.filter((asset) => asset.status === 'pending_review').length;
   const activeMeta = STUDIO_SECTIONS.find((item) => item.id === activeSection);
+  const platformFeePercent = Number(platformSettings.platform_fee_percent);
+  const minPayoutAmount = Number(platformSettings.min_payout_amount);
+  const formattedFeePercent = platformFeePercent.toLocaleString('id-ID', {
+    maximumFractionDigits: 2,
+  });
 
   const handleDataChanged = () => {
     studio.refresh();
@@ -170,14 +196,13 @@ export function SellerDashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {isAdmin && (
-            <Link
-              to="/admin"
-              className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-neutral-950 transition hover:bg-amber-300"
-            >
-              Moderasi Admin
-            </Link>
-          )}
+          <button
+            type="button"
+            onClick={() => setRegulationOpen(true)}
+            className="rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs text-neutral-300 transition hover:border-white/30 hover:text-white"
+          >
+            Regulasi
+          </button>
           <button
             type="button"
             onClick={studio.refresh}
@@ -210,6 +235,7 @@ export function SellerDashboardPage() {
               data={studio.data}
               balance={studio.balance}
               loading={studio.loading}
+              platformFeePercent={platformFeePercent}
             />
           )}
 
@@ -232,7 +258,12 @@ export function SellerDashboardPage() {
           )}
 
           {activeSection === 'ledger' && (
-            <LedgerSection ledgers={ledgers} assets={assets} loading={studio.loading} />
+            <LedgerSection
+              ledgers={ledgers}
+              assets={assets}
+              loading={studio.loading}
+              platformFeePercent={platformFeePercent}
+            />
           )}
 
           {activeSection === 'payout' && (
@@ -241,11 +272,50 @@ export function SellerDashboardPage() {
               balance={studio.balance}
               payouts={payouts}
               loading={studio.loading}
+              minPayoutAmount={minPayoutAmount}
               onRequested={studio.refresh}
             />
           )}
         </div>
       </div>
+
+      {regulationOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="relative max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-3xl border border-white/12 bg-[#101612] p-6 shadow-[0_32px_72px_-16px_rgba(0,0,0,0.92)] ring-1 ring-inset ring-white/[0.06]">
+            <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-4">
+              <h3 className="text-base font-semibold text-white">
+                {platformSettings.regulation_title}
+              </h3>
+              <button
+                type="button"
+                aria-label="Tutup"
+                onClick={() => setRegulationOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-400 transition hover:bg-white/10 hover:text-white"
+              >
+                <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M5 5l10 10M15 5L5 15" strokeLinecap="round" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-3 rounded-2xl border border-white/10 bg-[#141c17] px-4 py-3 text-xs text-neutral-300">
+              <span>
+                Potongan layanan:{' '}
+                <strong className="text-lime-300">{formattedFeePercent}%</strong>
+              </span>
+              <span className="text-neutral-600">•</span>
+              <span>
+                Minimal pencairan:{' '}
+                <strong className="text-white">{formatRupiah(minPayoutAmount)}</strong>
+              </span>
+            </div>
+
+            <p className="mt-4 whitespace-pre-line text-xs leading-relaxed text-neutral-300">
+              {platformSettings.regulation_content}
+            </p>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

@@ -76,14 +76,14 @@ export const ROLE_UI_META: Record<ActiveRoleKey, RoleUiMeta> = {
     shortLabel: 'Kreator',
     tagline: 'Unggah .blend + galeri multi-sudut, kurasi live, buku besar & pencairan',
     summary:
-      'Mode Kreator Studio aktif. Unggah berkas .blend beserta galeri pratinjau multi-sudut — aset baru masuk antrean tinjauan dan langsung tampil di katalog setelah disetujui Admin (biaya layanan 10%).',
+      'Mode Kreator Studio aktif. Unggah berkas .blend beserta galeri pratinjau multi-sudut — aset baru masuk antrean tinjauan dan langsung tampil di katalog setelah disetujui Admin sesuai regulasi platform.',
     capabilities: [
       'Unggah berkas .blend & hingga 8 pratinjau multi-sudut dari Studio',
       'Alur kurasi transparan dari tinjauan hingga tayang secara langsung',
-      'Buku besar otomatis (potongan layanan 10%, bersih 90%) & pengajuan pencairan',
+      'Buku besar otomatis sesuai potongan layanan aktif & pengajuan pencairan',
     ],
     boundaryNote:
-      'Aset baru membutuhkan persetujuan Moderator Admin sebelum tampil ke publik; kreator tidak dapat membeli aset dari studionya sendiri.',
+      'Aset baru membutuhkan persetujuan Admin sebelum tampil ke publik; kreator tidak dapat membeli aset dari studionya sendiri.',
     badgeClass: 'border border-lime-400/40 bg-lime-400/15 text-lime-200',
     dotClass: 'bg-lime-400',
     surfaceClass: 'border-lime-400/30 bg-[#101812]/95',
@@ -94,18 +94,18 @@ export const ROLE_UI_META: Record<ActiveRoleKey, RoleUiMeta> = {
   },
   admin: {
     role: 'admin',
-    label: 'Moderator Admin',
+    label: 'Admin Platform',
     shortLabel: 'Admin',
-    tagline: 'Moderasi antrean, publikasi kategori & proses pencairan kreator',
+    tagline: 'Moderasi aset, kas admin, pengelolaan pengguna, potongan & regulasi',
     summary:
-      'Mode Moderator Admin aktif. Tinjau antrean aset untuk memublikasikannya langsung ke katalog pembeli serta verifikasi dan proses pengajuan pencairan dana kreator.',
+      'Kelola moderasi aset, pantau dan tarik saldo Kas Admin, kelola status akun pengguna, serta atur potongan layanan dan regulasi platform.',
     capabilities: [
-      'Antrean moderasi langsung untuk menyetujui atau menolak aset',
-      'Publikasi aset langsung masuk ke kategori katalog pembeli tanpa muat ulang',
-      'Kelola persetujuan & pelunasan pengajuan pencairan dana kreator',
+      'Tinjau dan publikasikan antrean aset kreator ke katalog',
+      'Pantau pemasukan potongan layanan dan tarik saldo Kas Admin',
+      'Kelola akun pengguna, persentase potongan layanan, dan regulasi platform',
     ],
     boundaryNote:
-      'Setiap keputusan publikasi dan pencairan dana langsung tersinkronisasi secara real-time ke seluruh peran.',
+      'Akun Admin berfokus pada pengelolaan platform melalui Dasbor Admin.',
     badgeClass: 'border border-amber-400/40 bg-amber-400/15 text-amber-200',
     dotClass: 'bg-amber-400',
     surfaceClass: 'border-amber-400/30 bg-[#17150e]/95',

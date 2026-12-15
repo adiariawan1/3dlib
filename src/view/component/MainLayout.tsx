@@ -8,11 +8,16 @@ import {
   getCurrentProfile,
   logoutUser,
 } from '../../lib/auth/auth.service';
+import { fetchPlatformSettings } from '../../lib/api/admin.api';
 import { fetchApprovedAssets, fetchCategories } from '../../lib/api/assets.api';
-import type { CategoryRow, ProfileRow } from '../../types/database.types';
+import type { CategoryRow, PlatformSettingsRow, ProfileRow } from '../../types/database.types';
 import type { MarketplaceAssetItem, WorkspaceTab } from './types';
 import { CART_STORAGE_KEY } from './constants';
-import { MarketplaceContext, type MarketplaceContextValue } from './marketplaceContext';
+import {
+  DEFAULT_PLATFORM_SETTINGS,
+  MarketplaceContext,
+  type MarketplaceContextValue,
+} from './marketplaceContext';
 import { Navbar } from './Navbar';
 import { Footer } from './Footer';
 import { AssetDetailModal } from './AssetDetailModal';
@@ -37,7 +42,11 @@ const MARKETPLACE_REALTIME_TABLES: RealtimeTable[] = [
   'assets',
   'categories',
   'asset_reviews',
+  'platform_settings',
+  'profiles',
 ];
+
+const BANNED_ACCOUNT_MESSAGE = 'Akun Anda telah dinonaktifkan oleh pengelola.';
 
 let pendingSellerUpgrade: Promise<ProfileRow | null> | null = null;
 
@@ -84,6 +93,11 @@ export function MainLayout({ children }: MainLayoutProps) {
 
   const [profile, setProfile] = useState<ProfileRow | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
+  const [platformSettings, setPlatformSettings] = useState<PlatformSettingsRow>(
+    DEFAULT_PLATFORM_SETTINGS
+  );
+  const [settingsVersion, setSettingsVersion] = useState(0);
+  const [accountNotice, setAccountNotice] = useState<string | null>(null);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [catalog, setCatalog] = useState<CatalogState>({ key: '', assets: [] });
   const [catalogVersion, setCatalogVersion] = useState(0);
@@ -139,16 +153,29 @@ export function MainLayout({ children }: MainLayoutProps) {
     }
   }, [cart]);
 
-  // Sesi pengguna + langganan perubahan status autentikasi
+  // Sesi pengguna + langganan perubahan status autentikasi + proteksi akun nonaktif
   useEffect(() => {
     let cancelled = false;
 
     const syncProfile = () => {
       getCurrentProfile()
         .then((currentProfile) => resolveProfileWithOAuthIntent(currentProfile))
-        .then((resolvedProfile) => {
+        .then(async (resolvedProfile) => {
+          if (resolvedProfile && resolvedProfile.is_active === false) {
+            await logoutUser().catch(() => {});
+            if (!cancelled) {
+              setProfile(null);
+              setWorkspaceOpen(false);
+              setAccountNotice(BANNED_ACCOUNT_MESSAGE);
+              setSessionReady(true);
+            }
+            return;
+          }
           if (!cancelled) {
             setProfile(resolvedProfile);
+            if (resolvedProfile) {
+              setAccountNotice(null);
+            }
             setSessionReady(true);
           }
         })
@@ -172,14 +199,64 @@ export function MainLayout({ children }: MainLayoutProps) {
     };
   }, []);
 
-  // Langganan Supabase Realtime agar perubahan aset, kategori, & ulasan langsung sinkron tanpa muat ulang
+  // Pengaturan platform dinamis (persentase potongan, minimal penarikan, regulasi)
+  useEffect(() => {
+    let cancelled = false;
+    fetchPlatformSettings()
+      .then((settings) => {
+        if (!cancelled) setPlatformSettings(settings);
+      })
+      .catch(() => {
+        if (!cancelled) setPlatformSettings(DEFAULT_PLATFORM_SETTINGS);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [settingsVersion]);
+
+  // Langganan Realtime untuk katalog, kategori, ulasan, pengaturan platform, & status aktif akun
   useEffect(() => {
     if (!realtimeScope) return;
+    let cancelled = false;
+    const signedInUserId = profile?.id ?? null;
 
-    return subscribeToTables(
+    const unsubscribe = subscribeToTables(
       `marketplace-catalog-${realtimeScope}`,
       MARKETPLACE_REALTIME_TABLES,
-      () => {
+      (payload) => {
+        if (payload.table === 'platform_settings') {
+          setSettingsVersion((version) => version + 1);
+          return;
+        }
+
+        if (payload.table === 'profiles') {
+          if (!signedInUserId) return;
+          getCurrentProfile()
+            .then(async (latest) => {
+              if (cancelled) return;
+              if (!latest || latest.is_active === false) {
+                await logoutUser().catch(() => {});
+                if (!cancelled) {
+                  setProfile(null);
+                  setWorkspaceOpen(false);
+                  setAccountNotice(BANNED_ACCOUNT_MESSAGE);
+                }
+                return;
+              }
+              setProfile(latest);
+            })
+            .catch(async () => {
+              // Bila baris profil telah dihapus oleh admin, keluarkan sesi secara otomatis
+              await logoutUser().catch(() => {});
+              if (!cancelled) {
+                setProfile(null);
+                setWorkspaceOpen(false);
+                setAccountNotice(BANNED_ACCOUNT_MESSAGE);
+              }
+            });
+          return;
+        }
+
         setLastRealtimeSyncAt(new Date().toISOString());
         setCatalogVersion((version) => version + 1);
       },
@@ -187,7 +264,12 @@ export function MainLayout({ children }: MainLayoutProps) {
         setRealtimeState({ scope: realtimeScope, connected });
       }
     );
-  }, [realtimeScope]);
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [realtimeScope, profile?.id]);
 
   // Daftar kategori
   useEffect(() => {
@@ -240,7 +322,17 @@ export function MainLayout({ children }: MainLayoutProps) {
     try {
       const currentProfile = await getCurrentProfile();
       const resolvedProfile = await resolveProfileWithOAuthIntent(currentProfile);
+      if (resolvedProfile && resolvedProfile.is_active === false) {
+        await logoutUser().catch(() => {});
+        setProfile(null);
+        setWorkspaceOpen(false);
+        setAccountNotice(BANNED_ACCOUNT_MESSAGE);
+        return;
+      }
       setProfile(resolvedProfile);
+      if (resolvedProfile) {
+        setAccountNotice(null);
+      }
     } catch {
       setProfile(null);
     } finally {
@@ -304,6 +396,7 @@ export function MainLayout({ children }: MainLayoutProps) {
       sessionReady,
       refreshProfile,
       logout,
+      platformSettings,
       categories,
       assets: catalog.assets,
       loadingAssets,
@@ -328,6 +421,7 @@ export function MainLayout({ children }: MainLayoutProps) {
       sessionReady,
       refreshProfile,
       logout,
+      platformSettings,
       categories,
       catalog.assets,
       loadingAssets,
@@ -361,6 +455,22 @@ export function MainLayout({ children }: MainLayoutProps) {
           onOpenWorkspace={openWorkspace}
           onLogout={logout}
         />
+
+        {accountNotice && (
+          <div className="border-b border-red-400/30 bg-red-950/80 px-4 py-2.5 text-xs text-red-100">
+            <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
+              <span>{accountNotice}</span>
+              <button
+                type="button"
+                onClick={() => setAccountNotice(null)}
+                aria-label="Tutup pemberitahuan"
+                className="rounded-lg px-2 py-0.5 text-red-200 transition hover:bg-white/10"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        )}
 
         <main className="flex-1">{children ?? <Outlet />}</main>
 

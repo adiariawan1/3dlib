@@ -17,9 +17,18 @@ interface OverviewSectionProps {
   data: SellerStudioData | null;
   balance: SellerBalanceSummary | null;
   loading: boolean;
+  platformFeePercent?: number;
 }
 
-export function OverviewSection({ data, balance, loading }: OverviewSectionProps) {
+export function OverviewSection({
+  data,
+  balance,
+  loading,
+  platformFeePercent = 10,
+}: OverviewSectionProps) {
+  const feePercentLabel = Number(platformFeePercent).toLocaleString('id-ID', {
+    maximumFractionDigits: 2,
+  });
   const assets = data?.assets ?? [];
   const ledgers = data?.ledgers ?? [];
   const ratings = data?.ratings ?? [];
@@ -96,7 +105,7 @@ export function OverviewSection({ data, balance, loading }: OverviewSectionProps
             <div>
               <h2 className="text-base font-bold text-white">Tren Pendapatan Bersih (6 Bulan)</h2>
               <p className="text-xs text-neutral-400">
-                Pemasukan bersih penjual setelah potongan platform 10%
+                Pemasukan bersih penjual setelah potongan layanan {feePercentLabel}%
               </p>
             </div>
             <Link
